@@ -16,8 +16,31 @@ from time import perf_counter
 import arcade
 
 ASSET_DIR = Path(__file__).resolve().parent.parent / "assets" / "hotpot"
+FONT_PATH = ASSET_DIR.parent / "NotoMusic-Regular.ttf"
+if FONT_PATH.exists():
+    arcade.load_font(str(FONT_PATH))
 DISPLAY_FONTS = ("Avenir Next Heavy", "Arial Rounded MT Bold", "PingFang SC", "Arial")
 TEXT_FONTS = ("PingFang SC", "Heiti SC", "Arial")
+MUSIC_FONTS = ("Arial")
+NOTE_SYMBOLS = {
+    1: "W",
+    2: "H",
+    4: "Q",
+    8: "E",
+    16: "S",
+    32: "32",
+    64: "64",
+}
+
+REST_SYMBOLS = {
+    1: "(W)",
+    2: "(H)",
+    4: "(Q)",
+    8: "(E)",
+    16: "(S)",
+    32: "(32)",
+    64: "(64)",
+}
 
 # 暖色火锅夜市场景
 NIGHT = (24, 12, 18)
@@ -34,7 +57,7 @@ JADE = (104, 214, 158)
 MINT = (176, 242, 204)
 PLUM = (132, 62, 94)
 PINK = (255, 150, 150)
-MUTED = (198, 164, 150)
+MUTED = (224, 200, 190)
 
 FOOD_TEXTURES = ("tomatoes", "cabbage", "mushrooms", "meat", "dish")
 
@@ -56,7 +79,7 @@ JUDGE_TEXT = {
     "预备重复拍掌": "PREP AGAIN",
     "已启动": "LET'S COOK!",
     "等待启动拍手": "READY",
-    "本轮完成": "CLEAR!",
+    "本轮完成": "SUCCESS!",
     "本轮失败": "FAILED",
     "当前未播放": "PAUSED",
     "准备就绪": "READY TO COOK",
@@ -224,6 +247,11 @@ def card_state(card, session):
 class HotpotStage:
     def __init__(self, window):
         self.w = window
+        assets = ASSET_DIR.parent
+        self._result_sounds = {
+            True: arcade.load_sound(str(assets / "sounds" / "freesound_community-goodresult-82807.mp3")),
+            False: arcade.load_sound(str(assets / "sounds" / "freesound_community-game-over-arcade-6435.mp3")),
+        }
         self.textures = {}
         for name in ("pot", "bowl", "dish", "cabbage", "mushrooms", "meat", "tomatoes", "chopsticks"):
             path = ASSET_DIR / f"{name}.png"
@@ -245,6 +273,7 @@ class HotpotStage:
         self._event_color = CREAM
         self._event_detail = ""
         self._event_time = 0.0
+        self._center_texts = {}
         self._marker = None
         self._top = ()
         self._bottom = ()
@@ -252,7 +281,9 @@ class HotpotStage:
         self._bottom_label = "NEXT"
         self._current = -1
         self._position = 0.0
+        self._suppress_feedback_until_input = False
         self._particles = []
+        self._confetti = []
         self._rings = []
         self._foods = []
         self._flash = {}
@@ -282,6 +313,7 @@ class HotpotStage:
         self._combo = 0
         self._combo_pop = 0.0
         self._particles = []
+        self._confetti = []
         self._rings = []
         self._foods = []
         self._flash = {}
@@ -290,6 +322,7 @@ class HotpotStage:
         self._result_time = None
         self._event_text = None
         self._event_time = 0.0
+        self._suppress_feedback_until_input = False
 
     def update(self, delta_time):
         self._now = perf_counter()
@@ -298,6 +331,9 @@ class HotpotStage:
         reading = app.engine.reading()
         position = reading.position if reading.generation == app.expected_generation else 0.0
         self._position = position
+        rest_active = self._is_rest_active(session)
+        if rest_active:
+            self._suppress_feedback_until_input = True
         marker = (app.expected_generation, session.entry_time, session.round_end_time)
         if marker != self._marker:
             self._marker = marker
@@ -337,13 +373,29 @@ class HotpotStage:
         if feedback_key != self._last_feedback:
             self._last_feedback = feedback_key
             title = app.feedback[0]
+            if title in ("", "休止错误"):
+                self._event_text = None
+            elif not rest_active:
+                self._suppress_feedback_until_input = False
             if title in ("太早了", "太晚了", "重复拍掌", "跟拍预备", "预备重复拍掌"):
                 self._feedback_effect(title)
             elif title in ("本轮完成", "本轮失败") and self._result_time is None:
                 self._result_time = self._now
-                self._spawn_result(title == "本轮完成")
+                success = title == "本轮完成"
+                self._spawn_result(success)
+                arcade.play_sound(self._result_sounds[success])
 
         self._update_effects(min(max(delta_time, 0.0), 0.05))
+
+    def _is_rest_active(self, session):
+        chart = getattr(session, "score_chart", None)
+        entry_time = getattr(session, "entry_time", None)
+        if chart is None or entry_time is None or self._position < entry_time:
+            return False
+        return any(
+            rest.time <= self._position < rest.time + float(rest.duration_beats or 1) * chart.beat_seconds
+            for rest in chart.rests
+        )
 
     def _card_for(self, target_index, prep):
         cards = self._top if prep or self._top else self._bottom
@@ -426,7 +478,7 @@ class HotpotStage:
         self._spawn_particles(x, y - 6, 12, (CORAL, PLUM, MUTED), 130)
         if card is not None:
             self._flash[(card.kind, card.bar, card.beat)] = self._now
-        self._event_text, self._event_color, self._event_detail = "MISS", CORAL, "漏拍"
+        self._event_text, self._event_color, self._event_detail = "MISS", CORAL, "MISSED"
         self._event_time = self._now
 
     def _feedback_effect(self, title):
@@ -459,9 +511,28 @@ class HotpotStage:
 
     def _spawn_result(self, success):
         x, y = 640, 340
-        colors = (GOLD, JADE, CORAL, CREAM, MINT, PINK) if success else (CORAL, PLUM, MUTED, CREAM_3)
-        self._spawn_particles(x, y, 90 if success else 45, colors, 420)
+        if success:
+            colors = (GOLD, JADE, CORAL, CREAM, MINT, PINK)
+            self._spawn_confetti(x, y, colors, 140)
         self._rings.append(Ring(x, y, GOLD if success else CORAL, 220, .9, 0, 5))
+
+    def _spawn_confetti(self, x, y, colors, count):
+        for _ in range(count):
+            velocity = self.rng.uniform(180, 520)
+            angle = self.rng.uniform(-math.pi * .92, -math.pi * .08)
+            self._confetti.append(Particle(
+                x + self.rng.uniform(-26, 26),
+                y + self.rng.uniform(-12, 12),
+                math.cos(angle) * velocity,
+                math.sin(angle) * velocity,
+                self.rng.uniform(5, 11),
+                self.rng.choice(colors),
+                self.rng.uniform(2.2, 3.8),
+                0.0,
+                self.rng.uniform(0, 360),
+                self.rng.uniform(-720, 720),
+                False,
+            ))
 
     def _update_effects(self, dt):
         for particle in self._particles:
@@ -471,6 +542,13 @@ class HotpotStage:
             particle.rot += particle.vr * dt
             particle.age += dt
         self._particles = [particle for particle in self._particles if particle.age < particle.life]
+        for particle in self._confetti:
+            particle.x += particle.vx * dt
+            particle.y += particle.vy * dt
+            particle.vy += 620 * dt
+            particle.rot += particle.vr * dt
+            particle.age += dt
+        self._confetti = [particle for particle in self._confetti if particle.age < particle.life]
         for food in self._foods:
             food.vy += 760 * dt
             food.x += food.vx * dt
@@ -513,11 +591,41 @@ class HotpotStage:
               max_width=None):
         text = str(value)
         chinese = any(ord(char) > 127 for char in text)
-        chosen = TEXT_FONTS if chinese else (font_name or DISPLAY_FONTS)
+        chosen = font_name or (TEXT_FONTS if chinese else DISPLAY_FONTS)
         # 同一标签在英文／中文之间切换时使用不同的 Text 缓存，避免用错字体。
         cache_key = (key, "cn" if chinese else "en")
         self.w._text(cache_key, value, x, y, size, color, anchor_x=anchor_x,
                      font_name=chosen, max_width=max_width)
+
+    def _center_text(self, key, value, x, y, font_size, color, font_name):
+        cache = getattr(self, "_center_texts", None)
+        if cache is None:
+            cache = self._center_texts = {}
+        text = str(value)
+        screen_x, screen_y = self.w._point(x, y)
+        scaled_font_size = font_size * self.w._scale
+        label = cache.get(key)
+        if label is None:
+            label = arcade.Text(
+                text, screen_x, screen_y, color,
+                font_size=scaled_font_size,
+                font_name=font_name,
+                anchor_x="center",
+                anchor_y="center",
+            )
+            cache[key] = label
+        else:
+            if label.text != text:
+                label.text = text
+            if label.x != screen_x:
+                label.x = screen_x
+            if label.y != screen_y:
+                label.y = screen_y
+            if label.color != color:
+                label.color = color
+            if label.font_size != scaled_font_size:
+                label.font_size = scaled_font_size
+        label.draw()
 
     def _pill(self, rect, fill, border, radius=18):
         self.w._card(rect, fill, radius=radius, border=border)
@@ -615,89 +723,48 @@ class HotpotStage:
 
     # ---------- 卡片 ----------
 
-    def _draw_note(self, target, px, py, color):
-        denominator = target.denominator
-        stem_x = px + 7
-        stem_top = py - 36
-        if denominator >= 2:
-            self._line(stem_x, py - 2, stem_x, stem_top, color, 2.4)
-        if denominator >= 2:
-            self._ellipse(px, py, 20, 13, color, outline=denominator <= 2)
-        else:
-            self._ellipse(px, py, 22, 14, color, outline=True)
-        for dot in range(target.dots):
-            self.w._circle(px + 13 + dot * 5, py - 5, 2.2, color)
+    def _draw_music_symbol(self, symbol, x, y, color, size=32, cache_key=None):
+        screen_x, screen_y = self.w._point(x, y)
 
-    def _draw_flag(self, stem_x, top_y, color):
-        # 标准符尾：从符干顶端向右下勾，再回到符干方向。
-        self._line(stem_x, top_y, stem_x + 11, top_y + 7, color, 2.4)
-        self._line(stem_x + 11, top_y + 7, stem_x + 2, top_y + 14, color, 2.4)
+        # 1. Draw a HUGE RED CIRCLE so we can definitely see it
+        arcade.draw_circle_filled(screen_x, screen_y, 25, (255, 0, 0))
+
+        # 2. Draw the text in WHITE and size 40
+        key = cache_key if cache_key is not None else ("music-symbol", str(symbol))
+        self._center_text(key, symbol, x, y, 40, (255, 255, 255), "Arial")
+
+    def _draw_note(self, target, px, py, color):
+        symbol = NOTE_SYMBOLS[target.denominator]
+        self._draw_music_symbol(symbol + "." * target.dots, px, py, color,
+                                cache_key=("note", target.index))
 
     def _draw_rest(self, rest, px, py, color):
-        denominator = rest.denominator
-        if denominator == 1:
-            # 全休止：从第四线下方悬挂。
-            self.w._rounded_fill((px - 10, py - 20, 20, 5), color, 2)
-        elif denominator == 2:
-            # 二分休止：坐在第三线上。
-            self.w._rounded_fill((px - 10, py - 12, 20, 5), color, 2)
-        elif denominator >= 8:
-            # 八分休止：斜符干，上端一个符头钩；十六分／三十二分依次加钩。
-            self._line(px + 5, py - 37, px - 6, py - 13, color, 3.4)
-            self._line(px + 5, py - 37, px + 9, py - 31, color, 3)
-            hooks = min(3, max(1, denominator.bit_length() - 3))
-            for index in range(hooks):
-                self.w._circle(px - 4 - index * 2, py - 30 - index * 7, 3.3, color)
-        else:
-            # 四分休止：乐理中的三折钩形，顶端短横、底端回钩。
-            points = [(px + 7, py - 4), (px - 4, py - 13), (px + 5, py - 20),
-                      (px - 4, py - 28), (px + 1, py - 34), (px + 7, py - 30)]
-            for (x1, y1), (x2, y2) in zip(points, points[1:]):
-                self._line(x1, y1, x2, y2, color, 4)
-        for dot in range(rest.dots):
-            self.w._circle(px + 13 + dot * 5, py - 12, 2.2, color)
+        symbol = REST_SYMBOLS[rest.denominator]
+        self._draw_music_symbol(symbol + "." * rest.dots, px, py, color,
+                                cache_key=("rest", rest.index))
 
     def _draw_note_row(self, card, x, y, width, height, color):
         events = [(float(target.beat_offset), 0, target) for target in card.targets]
         events += [(float(rest.beat_offset), 1, rest) for rest in card.rests]
         events.sort(key=lambda item: (item[0], item[1]))
+
+        # Move notes 30 pixels down from the top of the card
+        base_y = y + 30
+
         if not events:
-            # 空拍：画一个很淡的休止符，让 2×4 卡座保持完整
-            self._ellipse(x + width / 2, y + height * .62, 18, 10, dim(color, .55), outline=True)
-            self._line(x + width / 2 + 5, y + height * .62, x + width / 2 - 2,
-                       y + height * .48, dim(color, .55), 2)
+            self._draw_music_symbol(
+                REST_SYMBOLS[4], x + width / 2, base_y, GOLD,
+                cache_key=("empty-card-rest", card.kind, card.bar, card.beat),
+            )
             return
+
         count = len(events)
         positions = [x + width * (index + 1) / (count + 1) for index in range(count)]
-        base_y = y + height * .67
-        stem_top = base_y - 36
         for index, (_, kind, event) in enumerate(events):
             if kind == 0:
-                self._draw_note(event, positions[index], base_y, color)
+                self._draw_note(event, positions[index], base_y, GOLD)
             else:
-                self._draw_rest(event, positions[index], base_y, color)
-        # 符杠只连接音符；休止符会打断连杠。
-        beam_counts = [
-            min(4, max(0, event.denominator.bit_length() - 3))
-            if kind == 0 and event.denominator >= 8 else 0
-            for _, kind, event in events
-        ]
-        for level in range(1, max(beam_counts, default=0) + 1):
-            run_start = None
-            for index in range(count + 1):
-                active = index < count and beam_counts[index] >= level
-                if active and run_start is None:
-                    run_start = index
-                if (not active or index == count) and run_start is not None:
-                    run_end = index - 1
-                    beam_y = stem_top + (level - 1) * 7
-                    if run_end > run_start:
-                        self._line(positions[run_start] + 7, beam_y,
-                                   positions[run_end] + 7, beam_y, color,
-                                   4 if level == 1 else 3)
-                    else:
-                        self._draw_flag(positions[run_start] + 7, beam_y, color)
-                    run_start = None
+                self._draw_rest(event, positions[index], base_y, GOLD)
 
     def _sustain_target(self, card):
         """如果上一拍的长音符仍然覆盖这张卡，返回那个音符。"""
@@ -944,7 +1011,13 @@ class HotpotStage:
 
     def _draw_feedback(self):
         app = self.w.controller
-        if app.paused or app.session.finished:
+        event_text = getattr(self, "_event_text", None)
+        show_note_result = (event_text in ("PERFECT!", "HIT!", "MISS")
+                            and self._now - getattr(self, "_event_time", 0.0) < .48)
+        if self._is_rest_active(app.session) and not show_note_result:
+            self._suppress_feedback_until_input = True
+        if (app.paused or app.session.finished
+                or (self._suppress_feedback_until_input and not show_note_result)):
             return
         title, detail, _ = app.feedback
         if app.paused:
@@ -971,8 +1044,10 @@ class HotpotStage:
             age = max(0.0, self._now - app.feedback_time)
         pop = 1 + .16 * math.exp(-age * 12)
         shake = math.sin(age * 55) * 4 * math.exp(-age * 8) if color in (CORAL, PINK) else 0
-        self._text("hp-feedback-shadow", label, 642 + shake, 110, 28 * pop, NIGHT)
-        self._text("hp-feedback", label, 640 + shake, 108, 28 * pop, color)
+        self._text("hp-feedback-shadow", label, 642 + shake, 110, 28 * pop, NIGHT,
+                   anchor_x="center")
+        self._text("hp-feedback", label, 640 + shake, 108, 28 * pop, color,
+                   anchor_x="center")
         if detail:
             self._text("hp-feedback-detail", detail, 640, 143, 12, MUTED,
                        anchor_x="center", max_width=680)
@@ -1069,6 +1144,17 @@ class HotpotStage:
             else:
                 arcade.draw_circle_filled(sx, sy, size * .35 * self.w._scale, CORAL)
 
+    def _draw_confetti(self):
+        for piece in self._confetti:
+            alpha = int(255 * (1 - piece.age / piece.life))
+            if alpha <= 0:
+                continue
+            sx, sy = self.w._point(piece.x, piece.y)
+            size = self._s(piece.size)
+            rect = arcade.LBWH(sx - size * .35, sy - size * .8,
+                               size * .7, size * 1.6)
+            arcade.draw_rect_filled(rect, (*piece.color, alpha), tilt_angle=piece.rot)
+
     def _draw_overlays(self):
         app = self.w.controller
         session = app.session
@@ -1085,10 +1171,12 @@ class HotpotStage:
         if session.finished:
             success = not session.failed
             self._pill((390, 378, 500, 120), NIGHT_2, MINT if success else CORAL, radius=26)
-            self._text("hp-finish-title", "CLEAR!" if success else "FAILED",
+            self._text("hp-finish-title", "SUCCESS!" if success else "FAILED",
                        640, 392, 32, MINT if success else CORAL, anchor_x="center")
+            accuracy = f"{session.accuracy:.0%}" if session.accuracy is not None else "—"
             detail = (f"命中 {session.hits} · 漏拍 {session.misses} · 错误 {session.mistakes}"
                       if success else f"本轮结束 · 命中 {session.hits} · 错误 {session.mistakes}")
+            detail += f" · 准确率 {accuracy}"
             self._text("hp-finish-detail", detail, 640, 438, 13, CREAM_2, anchor_x="center")
             self._text("hp-finish-hint", "拍手再来", 640, 468, 11, MUTED, anchor_x="center")
 
@@ -1104,4 +1192,5 @@ class HotpotStage:
         self._draw_footer()
         self._draw_effects()
         self._draw_overlays()
+        self._draw_confetti()
         _ = app

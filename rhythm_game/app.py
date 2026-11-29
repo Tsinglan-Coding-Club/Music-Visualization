@@ -103,8 +103,15 @@ class RhythmApp:
 
     @property
     def input_settle_seconds(self):
-        # 外部脚本输入才需要一点排序余量；纯键盘路径保持立即结算。
+        # 外部输入在主线程到达后留一点排序余量；纯键盘仍立即判定。
         return RECEIVE_SETTLE_SECONDS if self.clap_input is not None and not self.auto_input else 0.0
+
+    @property
+    def input_judgment_grace_seconds(self):
+        if self.clap_input is None or self.auto_input:
+            return 0.0
+        # Do not settle a miss while an onset accepted by InputBridge may still arrive.
+        return max(self.input_settle_seconds, self.config.input_max_age_ms / 1000)
 
     def _activate_inputs(self):
         if self.auto_input:
@@ -255,13 +262,14 @@ class RhythmApp:
         self._judge_clap(host_time, position, source)
 
     def _judge_clap(self, host_time, position, source):
-        if position + 1e-9 < self.last_judge_time:
+        allow_out_of_order = self.clap_input is not None and source != "keyboard"
+        if not allow_out_of_order and position + 1e-9 < self.last_judge_time:
             self.record("input_discarded", source=source, host_time=host_time,
                         music_time=position, reason="out_of_order")
             return
-        position = max(position, self.last_judge_time)  # 只吸收浮点舍入量；真正乱序在上方拒绝。
-        self.last_judge_time = position
-        self._advance_session(position)
+        self.last_judge_time = max(position, self.last_judge_time)
+        advance_time = position - self.input_judgment_grace_seconds
+        self._advance_session(advance_time)
         if self.session.entry_time is None or self.session.finished:
             if not self.session.try_start(position):
                 if self.session.entry_time is None:
@@ -284,7 +292,7 @@ class RhythmApp:
                         corrected_time=position - self.config.input_offset_ms / 1000,
                         target_index=None, target_time=None, status="trigger", error_ms=None)
             return
-        result = self.session.judge(position)
+        result = self.session.judge(position, allow_out_of_order=allow_out_of_order)
         labels = {"hit": "命中", "early": "太早了", "late": "太晚了",
                   "duplicate": "重复拍掌", "rest_miss": "休止错误",
                   "waiting": "等待预备", "preparing": "跟拍预备",
@@ -292,7 +300,10 @@ class RhythmApp:
         color = GREEN if result.status in ("hit", "preparation_hit") else PURPLE if result.status in (
             "waiting", "preparing", "preparation_duplicate") else RED
         detail = f"{result.error_ms:+.1f} ms" if result.error_ms is not None else "拍掌声已触发"
-        self.message(labels.get(result.status, result.status), detail, color)
+        if result.status == "rest_miss":
+            self.message("", "")
+        else:
+            self.message(labels.get(result.status, result.status), detail, color)
         self.record("clap", source=source, host_time=host_time, music_time=position,
                     corrected_time=position - self.config.input_offset_ms / 1000,
                     target_index=result.target.index if result.target else None,
@@ -391,8 +402,11 @@ class RhythmApp:
         if self.session.finished and not self._round_reported:
             self._round_reported = True
             outcome = "failed" if self.session.failed else "completed"
+            accuracy = f"{self.session.accuracy:.0%}" if self.session.accuracy is not None else "—"
+            if self.session.failed:
+                self.engine.stop()
             self.message("本轮失败" if self.session.failed else "本轮完成",
-                         f"命中 {self.session.hits} · 漏拍 {self.session.misses} · 错误 {self.session.mistakes}；拍手重来",
+                         f"命中 {self.session.hits} · 漏拍 {self.session.misses} · 错误 {self.session.mistakes} · 准确率 {accuracy}；拍手重来",
                          RED if self.session.failed else GREEN)
             self.record("round_end", outcome=outcome, hits=self.session.hits, misses=self.session.misses,
                         mistakes=self.session.mistakes, mistake_beats=sorted(self.session.mistake_beats),
@@ -416,7 +430,7 @@ class RhythmApp:
                     self.message("播放结束", "按 Backspace 重来；本轮结果已保存", GREEN)
                     self.desired_playing = False
                     self.record("ended", music_time=reading.position)
-            self._advance_session(end_time - self.input_settle_seconds)
+            self._advance_session(end_time - self.input_judgment_grace_seconds)
         if self.engine.stream is not None and not self.engine.stream.active:
             self._invalidate_inputs()
             self.desired_playing = False

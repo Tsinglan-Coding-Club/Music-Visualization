@@ -16,6 +16,7 @@ from .hotpot_ui import (
     BROTH, CORAL, CREAM, CREAM_2, CREAM_3, GOLD, JADE, JUDGE_COLOR, JUDGE_TEXT,
     MINT, MUTED, NIGHT_2, NIGHT_3, PINK, PLUM, HotpotStage, Ring, dim, max_bar, mix,
 )
+from .presentation import preparation_indicator
 
 # 布局（设计坐标，y 向下）
 POT_CX, POT_CY = 300, 460
@@ -28,6 +29,15 @@ BELT_RECT = (540, 360, 716, 152)
 BELT_ITEM_Y = 444
 FOOD_KINDS = ("tomato", "meat", "mushroom", "cabbage", "tofu")
 PERFECT_MS = 35.0
+BELT_REST_SYMBOLS = {
+    1: "𝄻",
+    2: "𝄼",
+    4: "𝄽",
+    8: "𝄾",
+    16: "𝄿",
+    32: "𝅀",
+    64: "𝅁",
+}
 
 
 @dataclass
@@ -169,6 +179,60 @@ class LauncherStage(HotpotStage):
         size = 34 * min(1.8, max(0.62, math.sqrt(max(0.2, beats))))
         return kind, size
 
+    @staticmethod
+    def _beamed_eighth_pairs(events, rests, beat_seconds):
+        ordered = sorted(events, key=lambda item: item[0].time)
+        pairs = []
+        index = 0
+        while index + 1 < len(ordered):
+            first, first_kind = ordered[index]
+            second, second_kind = ordered[index + 1]
+            adjacent = (
+                first_kind == second_kind
+                and first.bar == second.bar
+                and first.denominator == second.denominator == 8
+                and first.dots == second.dots == 0
+                and math.isclose(second.time - first.time, beat_seconds / 2,
+                                 rel_tol=0, abs_tol=1e-8)
+                and not any(first.time < rest.time <= second.time for rest in rests)
+            )
+            if adjacent:
+                pairs.append(((first_kind, first.index), (second_kind, second.index)))
+                index += 2
+            else:
+                index += 1
+        return tuple(pairs)
+
+    def _draw_belt_rhythm(self, event, x, rest=False, beamed=False):
+        y = 270
+        if rest:
+            self._center_text(
+                ("belt-rest", getattr(event, "index", id(event))),
+                BELT_REST_SYMBOLS[event.denominator] + "\U0001D16D" * event.dots,
+                x,
+                250,
+                30 * .75,
+                CREAM,
+                "Noto Music",
+            )
+            return
+
+        note_x = x - 6 if event.beat_offset == 0 else x
+        self._ellipse(note_x, y, 16, 11, CREAM, outline=event.denominator in (1, 2))
+        if event.denominator == 1:
+            return
+        stem_x = note_x + 6
+        stem_top = y - 40
+        self._line(stem_x, y, stem_x, stem_top, CREAM, 2.5)
+        if event.denominator >= 8 and not beamed:
+            flags = max(1, event.denominator.bit_length() - 3)
+            for flag in range(flags):
+                flag_y = stem_top + flag * 8
+                self._line(stem_x, flag_y, stem_x + 10, flag_y + 6, CREAM, 2.5)
+                self._line(stem_x + 10, flag_y + 6, stem_x + 2, flag_y + 12, CREAM, 2.5)
+        for dot in range(event.dots):
+            self.w._circle(x + 14 + dot * 6, y - 5, 2.3, CREAM)
+
     def _landing(self, error, prep):
         """误差→落点：中心为 PERFECT，早落右侧（欠），晚落左侧（过）。"""
         if error is None:
@@ -226,7 +290,7 @@ class LauncherStage(HotpotStage):
         self._dropped.append(Dropped(kind, size, x, BELT_ITEM_Y, 60.0, 0.0, 0.9))
         self._rings.append(Ring(x, BELT_ITEM_Y, CORAL, 52, .4, 0, 3))
         self._spawn_particles(x, BELT_ITEM_Y + 6, 8, (CORAL, PLUM, MUTED), 110)
-        self._event_text, self._event_color, self._event_detail = "MISS", CORAL, "漏拍 · 掉下去了"
+        self._event_text, self._event_color, self._event_detail = "MISS", CORAL, "MISSED · DROPPED"
         self._event_time = self._now
 
     def _feedback_effect(self, title):
@@ -260,8 +324,9 @@ class LauncherStage(HotpotStage):
                               colors, 210 if item.perfect else 130)
 
     def _spawn_result(self, success):
-        colors = (GOLD, JADE, CORAL, CREAM, MINT, PINK) if success else (CORAL, PLUM, MUTED, CREAM_3)
-        self._spawn_particles(POT_CX, BROTH_CY - 30, 110 if success else 50, colors, 430)
+        if success:
+            colors = (GOLD, JADE, CORAL, CREAM, MINT, PINK)
+            self._spawn_confetti(POT_CX, BROTH_CY - 30, colors, 140)
         self._rings.append(Ring(POT_CX, BROTH_CY, GOLD if success else CORAL, 240, .9, 0, 5))
 
     # ---------- 时间线 ----------
@@ -347,12 +412,22 @@ class LauncherStage(HotpotStage):
 
     def _draw_pot(self):
         cx, cy = POT_CX, POT_CY
-        flicker = 3 * math.sin(self._now * 9)
         # 灶台与火
         self.w._rounded_fill((cx - 150, cy + POT_R * .7, 300, 48), NIGHT_3, 18)
-        self._flame(cx - 62, cy + POT_R * .7 + 24, 24 + flicker, CORAL)
-        self._flame(cx, cy + POT_R * .7 + 30, 32 + flicker, GOLD)
-        self._flame(cx + 62, cy + POT_R * .7 + 24, 24 - flicker, CORAL)
+        base_y = cy + POT_R * .7 + 36
+        for index, (offset, width, height, outer, phase) in enumerate((
+            (-70, 32, 62, CORAL, .2),
+            (-35, 38, 78, GOLD, 1.1),
+            (0, 44, 92, CORAL, 2.4),
+            (38, 36, 72, GOLD, 3.3),
+            (72, 30, 58, CORAL, 4.1),
+        )):
+            sway = math.sin(self._now * 5.5 + phase) * (3 if index % 2 else 2)
+            x = cx + offset + sway
+            self._ellipse(x, base_y - height * .20, width, height * .72, outer)
+            inner_color = GOLD if outer == CORAL else CREAM_2
+            self._ellipse(x + sway * .25, base_y - height * .38,
+                          width * .44, height * .42, inner_color)
         # 锅体
         self._ellipse(cx, cy + 16, POT_R * 2.06, POT_R * 1.52, (52, 26, 26))
         self._ellipse(cx, cy, POT_R * 2, POT_R * 1.4, (96, 50, 42))
@@ -398,11 +473,11 @@ class LauncherStage(HotpotStage):
         tx, ty = px + 78 * math.cos(angle), py + 78 * math.sin(angle)
         self._line(px, py, tx, ty, CREAM_3, 5)
         self._line(px + 8, py + 3, tx + 8, ty + 3, CREAM_3, 5)
-        self._ellipse(tx + 9, ty + 3, 28, 15, GOLD)
 
     def _draw_belt(self, app, position):
         x, y, width, height = BELT_RECT
         session = app.session
+        draw_rhythm = session.phase_at(position) in ("preparing", "playing")
         events, rests, chart = self._timeline(app, position)
         belt_pos = self._belt_position(app, position, chart)
         # 外框与带面
@@ -419,6 +494,7 @@ class LauncherStage(HotpotStage):
         beat_s = chart.beat_seconds
         n0 = max(0, int((belt_pos - 0.5 - chart.start) / beat_s))
         n1 = int((belt_pos + (1320 - LAUNCH_X) / self._speed - chart.start) / beat_s) + 2
+        staff_bar_lines = []
         for n in range(n0, n1):
             bx = self._belt_x(chart.start + n * beat_s, belt_pos)
             if bx < LAUNCH_X - 16 or bx > 1310:
@@ -426,6 +502,16 @@ class LauncherStage(HotpotStage):
             is_bar = n % chart.beats_per_bar == 0
             color = (*GOLD, 170) if is_bar else (150, 100, 84, 110)
             self._line(bx, band[1] + 2, bx, band[1] + band[3] - 2, color, 3 if is_bar else 1.5)
+            if is_bar:
+                staff_bar_lines.append(bx)
+        event_positions = {}
+        event_targets = {}
+        for target, kind_name in events:
+            event_key = (kind_name, target.index)
+            event_positions[event_key] = self._belt_x(target.time, belt_pos)
+            event_targets[event_key] = target
+        beamed_pairs = self._beamed_eighth_pairs(events, rests, beat_s)
+        beamed_keys = {key for pair in beamed_pairs for key in pair}
         # 休止符：淡圈提示“这里别拍”
         for rest in rests:
             if session.rest_states.get(rest.index) is not None:
@@ -433,6 +519,8 @@ class LauncherStage(HotpotStage):
             rx = self._belt_x(rest.time, belt_pos)
             if LAUNCH_X - 30 <= rx <= 1310:
                 self._ellipse(rx, BELT_ITEM_Y, 20, 13, (*MUTED, 90), outline=True)
+                if draw_rhythm:
+                    self._draw_belt_rhythm(rest, rx, rest=True)
         # 旧盘残影：开播／启动瞬间向左滑出并淡出
         for gx, gy, gkind, gsize, gage in self._ghosts:
             fade = 1 - gage / 0.6
@@ -443,7 +531,7 @@ class LauncherStage(HotpotStage):
             states = session.preparation_states if kind_name == "prep" else session.states
             if states.get(target.index) is not None:
                 continue
-            bx = self._belt_x(target.time, belt_pos)
+            bx = event_positions[(kind_name, target.index)]
             if bx < LAUNCH_X - 80 or bx > 1320:
                 continue
             kind, size = self._food_for(target)
@@ -458,9 +546,25 @@ class LauncherStage(HotpotStage):
                 self._ellipse(bx, BELT_ITEM_Y, size * 1.5 + ring_pulse * 6,
                               size * 1.3 + ring_pulse * 5, (*GOLD, 170), outline=True)
             self._draw_food(kind, bx, BELT_ITEM_Y, size, alpha=alpha)
+            rhythm_key = (kind_name, target.index)
+            if draw_rhythm:
+                self._draw_belt_rhythm(target, bx, beamed=rhythm_key in beamed_keys)
             snapshot.append((bx, BELT_ITEM_Y, kind, size))
             if kind_name == "prep":
                 self._ellipse(bx, BELT_ITEM_Y + size * .62, size * .5, 5, (*JADE, 160))
+        if draw_rhythm:
+            for first, second in beamed_pairs:
+                first_target = event_targets[first]
+                second_target = event_targets[second]
+                first_x = event_positions[first] + (0 if first_target.beat_offset == 0 else 6)
+                second_x = event_positions[second] + (0 if second_target.beat_offset == 0 else 6)
+                beam_left, beam_right = sorted((first_x, second_x))
+                beam_left = max(beam_left, LAUNCH_X - 80)
+                beam_right = min(beam_right, 1320)
+                if beam_left < beam_right:
+                    self._line(beam_left, 230, beam_right, 230, CREAM, 5)
+        for bx in staff_bar_lines:
+            self._line(bx, 230, bx, 270, (255, 244, 224, 150), 1.5)
         self._belt_snapshot = tuple(snapshot)
         # 发射线
         line_pulse = .5 + .5 * math.sin(self._now * 5)
@@ -559,6 +663,30 @@ class LauncherStage(HotpotStage):
             self._text("ln-latency", f"OUTPUT {latency:.0f} ms{hint}", 1244, 524, 11,
                        latency_color, anchor_x="right")
 
+    def _draw_prep_indicators(self):
+        app = self.w.controller
+        indicator = preparation_indicator(app.session, self._position)
+        if indicator is None:
+            return
+        spacing = 36
+        center_x = 640
+        y = 198
+        for index, light in enumerate(indicator.lights):
+            x = center_x + (index - (len(indicator.lights) - 1) / 2) * spacing
+            if light == "hit" or light == "current_hit":
+                color = JADE
+            elif light == "current":
+                pulse = .5 + .5 * math.sin(self._now * 7)
+                color = mix(GOLD, CREAM, pulse * .25)
+            else:
+                color = NIGHT_3
+            self.w._circle(x, y, 9, (*color, 255))
+            self.w._circle(x, y, 4.5, CREAM if light == "current" else (*color, 255))
+
+    def _draw_feedback(self):
+        super()._draw_feedback()
+        self._draw_prep_indicators()
+
     def _draw_overlays(self):
         app = self.w.controller
         session = app.session
@@ -578,10 +706,12 @@ class LauncherStage(HotpotStage):
             success = not session.failed
             self._pill((POT_CX - 230, 300, 460, 116), NIGHT_2, MINT if success else CORAL,
                        radius=26)
-            self._text("ln-finish-title", "CLEAR!" if success else "FAILED",
+            self._text("ln-finish-title", "SUCCESS!" if success else "FAILED",
                        POT_CX, 314, 30, MINT if success else CORAL, anchor_x="center")
+            accuracy = f"{session.accuracy:.0%}" if session.accuracy is not None else "—"
             detail = (f"命中 {session.hits} · 漏拍 {session.misses} · 错误 {session.mistakes}"
                       if success else f"本轮结束 · 命中 {session.hits} · 错误 {session.mistakes}")
+            detail += f" · 准确率 {accuracy}"
             self._text("ln-finish-detail", detail, POT_CX, 356, 13, CREAM_2, anchor_x="center")
             self._text("ln-finish-hint", "拍手再来", POT_CX, 384, 11, MUTED, anchor_x="center")
 
@@ -598,3 +728,4 @@ class LauncherStage(HotpotStage):
         self._draw_footer()
         self._draw_effects()
         self._draw_overlays()
+        self._draw_confetti()

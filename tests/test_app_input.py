@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from rhythm_game.app import RhythmApp
 from rhythm_game.audio import ClockReading
+from rhythm_game.core import RhythmChart, RhythmSession
 from rhythm_game.input_bridge import ContactTransition
 from tests.helpers import CONFIG_TEXT, write_config
 from tests.test_app import FakeAudio
@@ -59,9 +60,71 @@ class ClapInputAppTests(unittest.TestCase):
         self.app.update()
         self.assertEqual(self.app.engine.claps, 1)
         self.assertEqual(self.app.session.hits, 1)
+        self.assertEqual(self.app.feedback[0], "命中")
+        self.assertEqual(self.app.session.misses, 0)
         self.app.log.flush()
         rows = [json.loads(line) for line in self.app.log_path.read_text().splitlines()]
         self.assertEqual(next(row for row in rows if row["event"] == "clap")["source"], "joycon")
+
+    def test_delayed_valid_clap_can_score_before_note_is_settled_as_missed(self):
+        score = RhythmChart(
+            90, 4, 4, 0, [4], 60,
+            patterns=[[4, 8, 8, 4, "r4"], [8, 8, 8, 8, "r4", 4]],
+        )
+        self.app.chart = score
+        self.app.session = RhythmSession(
+            score, 100, game_bars=3, max_mistakes=50,
+        )
+        self.app.start()
+        self.app.session.arm(4)
+
+        first_targets = [
+            next(target for target in self.app.session.formal_targets if target.bar == bar)
+            for bar in (1, 2, 3)
+        ]
+        for index, target in enumerate(first_targets):
+            self.app.engine.clock = ClockReading(
+                self.app.expected_generation, target.time + .15, True)
+            self.app.update()
+            self.assertNotIn(target.index, self.app.session.states)
+
+            onset = 101 + index
+            self.clock.return_value = onset + .1
+            self.app.engine.clock = ClockReading(
+                self.app.expected_generation, target.time, True)
+            self.app.clap_input.receive(ContactTransition(True, onset, onset + .1, None))
+            self.clock.return_value = onset + .24
+            self.app.engine.clock = ClockReading(
+                self.app.expected_generation, target.time + .35, True)
+            self.app.update()
+
+            self.assertEqual(self.app.session.states[target.index], "hit")
+        self.assertEqual(self.app.session.hits, len(first_targets))
+
+    def test_out_of_order_sensor_claps_hit_both_close_eighth_notes(self):
+        score = RhythmChart(140, 4, 4, 0, [4], 60, patterns=[[8] * 8])
+        self.app.chart = score
+        self.app.session = RhythmSession(score, 100, game_bars=1, max_mistakes=50)
+        self.app.start()
+        self.app.session.arm(4)
+        first, second = self.app.session.formal_targets[:2]
+
+        self.send(position=second.time, onset=101.214)
+        self.app.engine.clock = ClockReading(
+            self.app.expected_generation, second.time + .03, True)
+        self.app.update()
+        self.assertEqual(self.app.session.states[second.index], "hit")
+        self.assertNotIn(first.index, self.app.session.states)
+
+        self.send(position=first.time, onset=101.240)
+        self.app.engine.clock = ClockReading(
+            self.app.expected_generation, second.time + .30, True)
+        self.app.update()
+
+        self.assertEqual(self.app.session.states[first.index], "hit")
+        self.assertEqual(self.app.session.states[second.index], "hit")
+        self.assertEqual(self.app.session.misses, 0)
+        self.assertEqual(self.app.feedback[0], "命中")
 
     def test_external_clap_can_trigger_on_middle_beat_then_prepare_and_play(self):
         self.app.start()

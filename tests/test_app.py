@@ -149,7 +149,7 @@ class AppTests(unittest.TestCase):
         self.assertIsNone(self.app.session.entry_time)
         self.assertEqual(self.app.session.mistakes, 0)
 
-    def test_failure_freezes_round_but_keeps_music_and_allows_new_attempt(self):
+    def test_failure_stops_music_and_allows_replay(self):
         entry = self.trigger()
         generation = self.app.expected_generation
         self.set_position(entry + 2.05, playing=True)
@@ -160,15 +160,15 @@ class AppTests(unittest.TestCase):
         self.assertEqual(self.app.session.mistake_beats, frozenset({0, 1, 2}))
         self.assertTrue(self.app.desired_playing)
         self.assertEqual(self.app.expected_generation, generation)
-        before = dict(self.app.session.states)
-        self.set_position(entry + 2.1, playing=True)
-        self.app.update()
-        self.assertEqual(self.app.session.states, before)
-        self.app.clap()
+        self.assertFalse(self.app.engine.clock.playing)
+        self.assertNotEqual(self.app.engine.generation, generation)
+
+        self.app.start()
+
         self.assertFalse(self.app.session.failed)
         self.assertEqual(self.app.session.mistakes, 0)
-        self.assertGreater(self.app.session.entry_time, entry)
-        self.assertEqual(self.app.expected_generation, generation)
+        self.assertIsNone(self.app.session.entry_time)
+        self.assertGreater(self.app.expected_generation, generation)
         self.app.log.flush()
         outcomes = [json.loads(line) for line in self.app.log_path.read_text().splitlines()]
         self.assertEqual([r["outcome"] for r in outcomes if r["event"] == "round_end"], ["failed"])

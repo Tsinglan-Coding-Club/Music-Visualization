@@ -130,6 +130,8 @@ class RhythmWindow(arcade.Window):
               font_name=None):
         """按稳定位置缓存标签，仅在内容、缩放或位置改变时更新。"""
         value = str(value)
+        if len(color) > 3:
+            color = (*color[:3], 255)
         px, py = self._point(x, y)
         font_size = size * 0.75 * self._scale  # 设计字号为像素；Text 字号单位为点。
         label = self._texts.get(key)

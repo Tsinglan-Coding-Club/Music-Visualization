@@ -87,8 +87,6 @@ TAB_FIELDS = {
     "audio": ("input_offset_ms", "window_ms", "blocksize", "music_volume", "clap_volume"),
     "calibration": (),
 }
-
-
 class SettingsPage:
     def __init__(self, window):
         self.window = window
