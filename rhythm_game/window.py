@@ -1,7 +1,7 @@
 """Arcade 窗口：火锅主题 2×4 音符卡、判定动画与操作入口。
 
 音频与判定由控制器负责；按键回调立即记录时间，不等待下一次画面更新。
-画面由 HotpotStage 绘制；所有坐标沿用 1280 × 800 设计坐标。
+默认由 LauncherStage 绘制；显式舞台模式使用 2560 × 800，设置页独立使用 1280 × 800。
 """
 
 import math
@@ -14,17 +14,19 @@ from .app import BG, PANEL, LINE, TEXT
 from .settings import SettingsPage
 from .hotpot_ui import NIGHT
 from .launcher_ui import LauncherStage
+from .stage_ui import Stage32x10
 
 
 DESIGN_WIDTH = 1280
 DESIGN_HEIGHT = 800
+STAGE_WIDTH = 2560
 FONT_NAMES = ("PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Heiti SC", "Arial")
 
 
 class RhythmWindow(arcade.Window):
     """承载 RhythmApp 控制器；run 返回本轮统计，close 可以重复调用。"""
 
-    def __init__(self, controller, visible=True):
+    def __init__(self, controller, visible=True, *, stage=False, fullscreen=False, screen=None):
         self.controller = controller
         self._closed_once = False
         self._window_ready = False
@@ -33,7 +35,8 @@ class RhythmWindow(arcade.Window):
         self._text_sources = {}
         self._buttons = []
         self._settings = None
-        self._settings_button = (1128, 28, 104, 40)
+        self._stage_mode = stage
+        self._settings_button = (2296, 42, 176, 54) if stage else (1128, 28, 104, 40)
         self._camera = None
         self._scale = 1.0
         self._offset_x = 0.0
@@ -44,10 +47,22 @@ class RhythmWindow(arcade.Window):
         self._started_at = None
         self._next_flush = perf_counter() + 1
         try:
+            output = None
+            if screen is not None:
+                if not fullscreen:
+                    raise ValueError("screen 需要配合 fullscreen")
+                screens = arcade.get_screens()
+                if not isinstance(screen, int) or not 0 <= screen < len(screens):
+                    raise ValueError(f"输出屏编号 {screen} 无效；可用范围为 0～{len(screens) - 1}")
+                output = screens[screen]
+            width = controller.config.width
+            height = max(1, round(width * DESIGN_HEIGHT / STAGE_WIDTH)) if stage else controller.config.height
             super().__init__(
-                controller.config.width,
-                controller.config.height,
+                width,
+                height,
                 "MUSIC HOTPOT · 节奏火锅",
+                fullscreen=fullscreen,
+                screen=output,
                 resizable=True,
                 visible=visible,
                 update_rate=1 / 120,
@@ -63,26 +78,41 @@ class RhythmWindow(arcade.Window):
                 window=self,
             )
             self._resize_layout(self.width, self.height)
-            self._buttons = [
-                ((64, 736, 120, 44), "播放", "start", True),
-                ((196, 736, 120, 44), "暂停", "toggle_pause", False),
-                ((328, 736, 120, 44), "重置", "reset_round", False),
-            ]
-            self.stage = LauncherStage(self)
+            if stage:
+                self._buttons = [
+                    ((80, 688, 144, 58), "播放", "start", True),
+                    ((240, 688, 144, 58), "暂停", "toggle_pause", False),
+                    ((400, 688, 144, 58), "重置", "reset_round", False),
+                ]
+                self.stage = Stage32x10(self)
+            else:
+                self._buttons = [
+                    ((64, 736, 120, 44), "播放", "start", True),
+                    ((196, 736, 120, 44), "暂停", "toggle_pause", False),
+                    ((328, 736, 120, 44), "重置", "reset_round", False),
+                ]
+                self.stage = LauncherStage(self)
         except Exception:
             self.close()
             raise
 
     def _resize_layout(self, width, height):
         width, height = max(width, 1), max(height, 1)
-        self._scale = min(width / DESIGN_WIDTH, height / DESIGN_HEIGHT)
-        self._offset_x = (width - DESIGN_WIDTH * self._scale) / 2
+        self._design_width = STAGE_WIDTH if self._stage_mode and self._settings is None else DESIGN_WIDTH
+        self._scale = min(width / self._design_width, height / DESIGN_HEIGHT)
+        self._offset_x = (width - self._design_width * self._scale) / 2
         self._offset_y = (height - DESIGN_HEIGHT * self._scale) / 2
         if self._camera is not None:
             self._camera.projection = arcade.LRBT(0, width, 0, height)
             # Arcade 默认 framebuffer 会自行乘 Retina 像素比例；这里用逻辑尺寸，
             # 否则视口被二次放大，标题和右侧内容会落在实际屏幕之外。
             self._camera.viewport = arcade.LBWH(0, 0, width, height)
+            if self._stage_mode:
+                # 在非目标比例输出时也让飞散的彩纸和设置页装饰止于画幅边界。
+                self._camera.scissor = arcade.LBWH(
+                    self._offset_x, self._offset_y,
+                    self._design_width * self._scale, DESIGN_HEIGHT * self._scale,
+                )
 
     def on_resize(self, width, height):
         self._resize_layout(width, height)
@@ -164,10 +194,13 @@ class RhythmWindow(arcade.Window):
         if self._closed_once:
             return
         if self._settings is not None:
-            self.background_color = BG
+            self.background_color = NIGHT if self._stage_mode else BG
             self.clear()
             self._camera.use()
-            self.stage.draw_settings_backdrop()
+            if self._stage_mode:
+                self._card((0, 0, DESIGN_WIDTH, DESIGN_HEIGHT), PANEL, border=None)
+            else:
+                self.stage.draw_settings_backdrop()
             self._settings.draw()
             return
         self.background_color = NIGHT
@@ -216,11 +249,13 @@ class RhythmWindow(arcade.Window):
         if self._settings is None and self.controller.reload():
             self.controller.auto_input = False
             self._settings = SettingsPage(self)
+            self._resize_layout(self.width, self.height)
 
     def close_settings(self, saved=False):
         if self._settings is not None and not self._settings.leave(saved):
             return
         self._settings = None
+        self._resize_layout(self.width, self.height)
 
     def on_text(self, text):
         if self._settings is not None:
@@ -237,6 +272,8 @@ class RhythmWindow(arcade.Window):
             return
         design_x = (x - self._offset_x) / self._scale
         design_y = DESIGN_HEIGHT - (y - self._offset_y) / self._scale
+        if not (0 <= design_x <= self._design_width and 0 <= design_y <= DESIGN_HEIGHT):
+            return
         if self._settings is not None:
             self._settings.mouse_press(design_x, design_y)
             return
@@ -273,7 +310,12 @@ class RhythmWindow(arcade.Window):
                     self.switch_to()
                     self.on_draw()
                     self._screenshot.parent.mkdir(parents=True, exist_ok=True)
-                    arcade.get_image(width=self.width, height=self.height).save(self._screenshot)
+                    # 舞台截图记录观众看到的颜色；桌面截图沿用 RGBA 格式。
+                    from PIL import Image, ImageOps
+                    size = self.get_framebuffer_size()
+                    mode, channels = ("RGB", 3) if self._stage_mode else ("RGBA", 4)
+                    pixels = self.ctx.screen.read(viewport=(0, 0, *size), components=channels)
+                    ImageOps.flip(Image.frombytes(mode, size, pixels)).save(self._screenshot)
             finally:
                 self.close()
 

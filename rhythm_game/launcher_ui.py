@@ -2,7 +2,7 @@
 
 只负责画面呈现，不改变音频、判定或输入；判定事件沿用 HotpotStage 的控制器接口。
 判定隐喻：落点距锅心的远近＝时间误差大小，早＝欠火候落在右侧，晚＝飞过锅心偏左。
-所有坐标沿用 1280×800 设计坐标（y 向下）。
+默认坐标沿用 1280×800 设计坐标（y 向下）；子类可覆盖横向布局，元素尺寸与纵坐标不变。
 """
 
 from __future__ import annotations
@@ -91,6 +91,44 @@ class Splat:
 class LauncherStage(HotpotStage):
     """传送带＋发射台呈现；判定、配置、反馈文本全部复用 HotpotStage 的基类逻辑。"""
 
+    # 子类只需覆盖横向锚点；带宽变化仅改变时间轴带速，不拉伸食材或锅。
+    pot_x = POT_CX
+    launch_x = LAUNCH_X
+    belt_right = BELT_RECT[0] + BELT_RECT[2]
+    belt_right_padding = 26
+    food_scale = 1.0
+    notation_scale = 1.0
+    clip_belt = False
+
+    @property
+    def _belt_event_right(self):
+        return self._belt_content_right if self.clip_belt else self.belt_right + 64
+
+    @property
+    def _belt_tick_right(self):
+        return self._belt_content_right if self.clip_belt else self.belt_right + 54
+
+    @property
+    def _notation_top(self):
+        return 270 - 40 * self.notation_scale
+
+    def _belt_stem_x(self, event, x):
+        return x + (0 if event.beat_offset == 0 else 6 * self.notation_scale)
+
+    @property
+    def _belt_rect(self):
+        return (self.launch_x, BELT_RECT[1],
+                self.belt_right - self.launch_x, BELT_RECT[3])
+
+    @property
+    def _belt_content_right(self):
+        return self.belt_right - self.belt_right_padding
+
+    def _set_belt_speed(self):
+        lookahead = max(0.5, float(self.w.controller.config.lookahead_seconds))
+        # 与旧版保持相同时间范围，让该范围填满当前带宽。
+        self._speed = (self._belt_content_right - self.launch_x) / max(1.2, lookahead - 0.8)
+
     def __init__(self, window):
         super().__init__(window)
         self._flying: list[Flying] = []
@@ -98,7 +136,7 @@ class LauncherStage(HotpotStage):
         self._dropped: list[Dropped] = []
         self._splats: list[Splat] = []
         self._flick_at = -10.0
-        self._speed = 150.0
+        self._set_belt_speed()
         self._ghosts: list[list] = []      # 开播／启动瞬间淡出的旧传送带内容
         self._belt_snapshot: list[tuple] = ()
         self._prev_mode = None
@@ -114,12 +152,11 @@ class LauncherStage(HotpotStage):
         self._flick_at = -10.0
 
     def update(self, delta_time):
+        # 基类 update 会触发命中／漏拍，必须先更新带速，避免使用上一帧配置。
+        self._set_belt_speed()
         super().update(delta_time)
         dt = min(max(delta_time, 0.0), 0.05)
         app = self.w.controller
-        lookahead = max(0.5, float(app.config.lookahead_seconds))
-        # 带速比“刚好容纳 lookahead”快约 1/3，降低同屏密度
-        self._speed = (BELT_RECT[0] + BELT_RECT[2] - 26 - LAUNCH_X) / max(1.2, lookahead - 0.8)
         # 待机预览盘 → 正式时间线切换时，旧内容作为残影淡出，避免硬切
         mode = (app.desired_playing, app.session.entry_time is not None)
         if self._prev_mode is not None and mode != self._prev_mode and self._belt_snapshot:
@@ -155,7 +192,7 @@ class LauncherStage(HotpotStage):
         return max(1.0, float(self.w.controller.config.window_ms))
 
     def _belt_x(self, time, position):
-        return LAUNCH_X + (time - position) * self._speed
+        return self.launch_x + (time - position) * self._speed
 
     def _find_target(self, app, index, prep):
         session = app.session
@@ -177,7 +214,7 @@ class LauncherStage(HotpotStage):
         else:
             beats = 4.0 / max(1, target.denominator) * (2 - 0.5 ** target.dots)
         size = 34 * min(1.8, max(0.62, math.sqrt(max(0.2, beats))))
-        return kind, size
+        return kind, size * self.food_scale
 
     @staticmethod
     def _beamed_eighth_pairs(events, rests, beat_seconds):
@@ -205,33 +242,36 @@ class LauncherStage(HotpotStage):
 
     def _draw_belt_rhythm(self, event, x, rest=False, beamed=False):
         y = 270
+        scale = self.notation_scale
         if rest:
             self._center_text(
                 ("belt-rest", getattr(event, "index", id(event))),
                 BELT_REST_SYMBOLS[event.denominator] + "\U0001D16D" * event.dots,
                 x,
-                250,
-                30 * .75,
+                (self._notation_top + y) / 2,
+                30 * .75 * scale,
                 CREAM,
                 "Noto Music",
             )
             return
 
-        note_x = x - 6 if event.beat_offset == 0 else x
-        self._ellipse(note_x, y, 16, 11, CREAM, outline=event.denominator in (1, 2))
-        if event.denominator == 1:
-            return
-        stem_x = note_x + 6
-        stem_top = y - 40
-        self._line(stem_x, y, stem_x, stem_top, CREAM, 2.5)
+        stem_x = self._belt_stem_x(event, x)
+        note_x = stem_x - 6 * scale
+        self._ellipse(note_x, y, 16 * scale, 11 * scale, CREAM,
+                      outline=event.denominator in (1, 2))
+        stem_top = self._notation_top
+        if event.denominator != 1:
+            self._line(stem_x, y, stem_x, stem_top, CREAM, 2.5 * scale)
         if event.denominator >= 8 and not beamed:
             flags = max(1, event.denominator.bit_length() - 3)
             for flag in range(flags):
-                flag_y = stem_top + flag * 8
-                self._line(stem_x, flag_y, stem_x + 10, flag_y + 6, CREAM, 2.5)
-                self._line(stem_x + 10, flag_y + 6, stem_x + 2, flag_y + 12, CREAM, 2.5)
+                flag_y = stem_top + flag * 8 * scale
+                self._line(stem_x, flag_y, stem_x + 10 * scale,
+                           flag_y + 6 * scale, CREAM, 2.5 * scale)
+                self._line(stem_x + 10 * scale, flag_y + 6 * scale,
+                           stem_x + 2 * scale, flag_y + 12 * scale, CREAM, 2.5 * scale)
         for dot in range(event.dots):
-            self.w._circle(x + 14 + dot * 6, y - 5, 2.3, CREAM)
+            self.w._circle(x + (14 + dot * 6) * scale, y - 5 * scale, 2.3 * scale, CREAM)
 
     def _landing(self, error, prep):
         """误差→落点：中心为 PERFECT，早落右侧（欠），晚落左侧（过）。"""
@@ -243,13 +283,13 @@ class LauncherStage(HotpotStage):
             radius = 6 + frac * (BROTH_RX - 34)
             base = math.pi if error > 0 else 0.0
             angle = base + self.rng.uniform(-0.5, 0.5)
-        return (POT_CX + radius * math.cos(angle),
+        return (self.pot_x + radius * math.cos(angle),
                 BROTH_CY + radius * (BROTH_RY / BROTH_RX) * math.sin(angle))
 
     def _launch(self, target, error, prep, color, perfect):
-        x0 = self._belt_x(target.time, self._position) if target is not None else LAUNCH_X
-        x0 = min(max(x0, LAUNCH_X - 60), LAUNCH_X + 40)
-        kind, size = self._food_for(target) if target is not None else ("tomato", 34)
+        x0 = self._belt_x(target.time, self._position) if target is not None else self.launch_x
+        x0 = min(max(x0, self.launch_x - 60), self.launch_x + 40)
+        kind, size = self._food_for(target) if target is not None else ("tomato", 34 * self.food_scale)
         x1, y1 = self._landing(error, prep)
         distance = math.hypot(x1 - x0, y1 - BELT_ITEM_Y)
         self._flick_at = self._now
@@ -284,9 +324,9 @@ class LauncherStage(HotpotStage):
     def _on_miss(self, index, prep):
         target = self._find_target(self.w.controller, index, prep)
         self._combo = 0
-        kind, size = self._food_for(target) if target is not None else ("meat", 34)
-        x = self._belt_x(target.time, self._position) if target is not None else LAUNCH_X - 30
-        x = min(max(x, LAUNCH_X - 70), LAUNCH_X + 30)
+        kind, size = self._food_for(target) if target is not None else ("meat", 34 * self.food_scale)
+        x = self._belt_x(target.time, self._position) if target is not None else self.launch_x - 30
+        x = min(max(x, self.launch_x - 70), self.launch_x + 30)
         self._dropped.append(Dropped(kind, size, x, BELT_ITEM_Y, 60.0, 0.0, 0.9))
         self._rings.append(Ring(x, BELT_ITEM_Y, CORAL, 52, .4, 0, 3))
         self._spawn_particles(x, BELT_ITEM_Y + 6, 8, (CORAL, PLUM, MUTED), 110)
@@ -307,7 +347,7 @@ class LauncherStage(HotpotStage):
             angle = math.pi + self.rng.uniform(-0.6, 0.6)
         else:
             angle = self.rng.uniform(0, math.tau)
-        x = POT_CX + (POT_R * 0.92 + 10) * math.cos(angle)
+        x = self.pot_x + (POT_R * 0.92 + 10) * math.cos(angle)
         y = POT_CY + (POT_R * 0.62 + 10) * math.sin(angle)
         self._splats.append(Splat(x, y, CORAL, 0.0, 1.6, self.rng.uniform(0, 10)))
         self._spawn_particles(x, y, 10, (CORAL, PLUM, CREAM_3), 140)
@@ -326,8 +366,8 @@ class LauncherStage(HotpotStage):
     def _spawn_result(self, success):
         if success:
             colors = (GOLD, JADE, CORAL, CREAM, MINT, PINK)
-            self._spawn_confetti(POT_CX, BROTH_CY - 30, colors, 140)
-        self._rings.append(Ring(POT_CX, BROTH_CY, GOLD if success else CORAL, 240, .9, 0, 5))
+            self._spawn_confetti(self.pot_x, BROTH_CY - 30, colors, 140)
+        self._rings.append(Ring(self.pot_x, BROTH_CY, GOLD if success else CORAL, 240, .9, 0, 5))
 
     # ---------- 时间线 ----------
 
@@ -411,7 +451,7 @@ class LauncherStage(HotpotStage):
             self.w._circle(ex, ey, size * .45, (*CREAM, 180))
 
     def _draw_pot(self):
-        cx, cy = POT_CX, POT_CY
+        cx, cy = self.pot_x, POT_CY
         # 灶台与火
         self.w._rounded_fill((cx - 150, cy + POT_R * .7, 300, 48), NIGHT_3, 18)
         base_y = cy + POT_R * .7 + 36
@@ -464,24 +504,24 @@ class LauncherStage(HotpotStage):
 
     def _draw_launcher(self):
         # 底座在传送带左端下方
-        self.w._rounded_fill((LAUNCH_X - 64, 500, 44, 24), NIGHT_3, 10)
-        self.w._rounded_fill((LAUNCH_X - 72, 520, 62, 10), (120, 72, 52), 5)
+        self.w._rounded_fill((self.launch_x - 64, 500, 44, 24), NIGHT_3, 10)
+        self.w._rounded_fill((self.launch_x - 72, 520, 62, 10), (120, 72, 52), 5)
         # 双筷发射臂，从底座斜指向发射线，拍手瞬间上挑
         flick = math.exp(-max(0.0, self._now - self._flick_at) * 9)
         angle = -0.97 - 0.45 * flick
-        px, py = LAUNCH_X - 46, 502
+        px, py = self.launch_x - 46, 502
         tx, ty = px + 78 * math.cos(angle), py + 78 * math.sin(angle)
         self._line(px, py, tx, ty, CREAM_3, 5)
         self._line(px + 8, py + 3, tx + 8, ty + 3, CREAM_3, 5)
 
     def _draw_belt(self, app, position):
-        x, y, width, height = BELT_RECT
+        x, y, width, height = self._belt_rect
         session = app.session
         draw_rhythm = session.phase_at(position) in ("preparing", "playing")
         events, rests, chart = self._timeline(app, position)
         belt_pos = self._belt_position(app, position, chart)
         # 外框与带面
-        self.w._card(BELT_RECT, NIGHT_2, radius=26, border=(120, 72, 52))
+        self.w._card(self._belt_rect, NIGHT_2, radius=26, border=(120, 72, 52))
         band = (x + 16, y + 50, width - 32, 66)
         self.w._rounded_fill(band, (64, 37, 33), 16)
         # 随音乐滚动的带面条纹
@@ -493,11 +533,12 @@ class LauncherStage(HotpotStage):
         # 拍点刻度：小节线亮、拍线淡
         beat_s = chart.beat_seconds
         n0 = max(0, int((belt_pos - 0.5 - chart.start) / beat_s))
-        n1 = int((belt_pos + (1320 - LAUNCH_X) / self._speed - chart.start) / beat_s) + 2
+        n1 = int((belt_pos + (self._belt_event_right - self.launch_x) / self._speed - chart.start) / beat_s) + 2
         staff_bar_lines = []
         for n in range(n0, n1):
             bx = self._belt_x(chart.start + n * beat_s, belt_pos)
-            if bx < LAUNCH_X - 16 or bx > 1310:
+            tick_margin = 1.5 if self.clip_belt else 0
+            if bx < self.launch_x - 16 or bx + tick_margin > self._belt_tick_right:
                 continue
             is_bar = n % chart.beats_per_bar == 0
             color = (*GOLD, 170) if is_bar else (150, 100, 84, 110)
@@ -517,14 +558,19 @@ class LauncherStage(HotpotStage):
             if session.rest_states.get(rest.index) is not None:
                 continue
             rx = self._belt_x(rest.time, belt_pos)
-            if LAUNCH_X - 30 <= rx <= 1310:
-                self._ellipse(rx, BELT_ITEM_Y, 20, 13, (*MUTED, 90), outline=True)
+            rest_margin = (20 + rest.dots * 8) * self.notation_scale if self.clip_belt else 0
+            rest_right = self._belt_tick_right - rest_margin
+            if self.launch_x - 30 <= rx <= rest_right:
+                self._ellipse(rx, BELT_ITEM_Y, 20 * self.notation_scale, 13 * self.notation_scale,
+                              (*MUTED, 90), outline=True)
                 if draw_rhythm:
                     self._draw_belt_rhythm(rest, rx, rest=True)
         # 旧盘残影：开播／启动瞬间向左滑出并淡出
         for gx, gy, gkind, gsize, gage in self._ghosts:
             fade = 1 - gage / 0.6
-            self._draw_food(gkind, gx - 60 * gage, gy, gsize, alpha=int(200 * fade))
+            ghost_x = gx - 60 * gage
+            if not self.clip_belt or ghost_x + gsize * .55 <= self._belt_content_right:
+                self._draw_food(gkind, ghost_x, gy, gsize, alpha=int(200 * fade))
         # 食材
         snapshot = []
         for target, kind_name in events:
@@ -532,16 +578,23 @@ class LauncherStage(HotpotStage):
             if states.get(target.index) is not None:
                 continue
             bx = event_positions[(kind_name, target.index)]
-            if bx < LAUNCH_X - 80 or bx > 1320:
+            # 先粗筛整曲中的屏外目标，再计算食材尺寸与精确可见边界。
+            if bx < self.launch_x - 80 or bx > self._belt_event_right:
                 continue
             kind, size = self._food_for(target)
+            right_extent = max(size * .55,
+                               (20 + target.dots * 6) * self.notation_scale if draw_rhythm else 0)
+            if self.clip_belt and bx + right_extent > self._belt_content_right:
+                continue
             alpha = 255 if kind_name != "preview" else 170
             beats = float(target.duration_beats or 0)
             if beats > 1.05:  # 长音拖尾
                 tail = (beats - 1) * beat_s * self._speed
+                if self.clip_belt:
+                    tail = min(tail, self._belt_content_right - bx)
                 self.w._rounded_fill((bx, BELT_ITEM_Y + size * .3, tail, 8), (*GOLD, 110), 4)
             self._ellipse(bx, BELT_ITEM_Y + size * .52, size * .8, size * .2, (10, 5, 9, 70))
-            if abs(bx - LAUNCH_X) < 30 and kind_name != "preview":
+            if abs(bx - self.launch_x) < 30 and kind_name != "preview":
                 ring_pulse = .5 + .5 * math.sin(self._now * 7)
                 self._ellipse(bx, BELT_ITEM_Y, size * 1.5 + ring_pulse * 6,
                               size * 1.3 + ring_pulse * 5, (*GOLD, 170), outline=True)
@@ -556,21 +609,27 @@ class LauncherStage(HotpotStage):
             for first, second in beamed_pairs:
                 first_target = event_targets[first]
                 second_target = event_targets[second]
-                first_x = event_positions[first] + (0 if first_target.beat_offset == 0 else 6)
-                second_x = event_positions[second] + (0 if second_target.beat_offset == 0 else 6)
+                first_x = self._belt_stem_x(first_target, event_positions[first])
+                second_x = self._belt_stem_x(second_target, event_positions[second])
                 beam_left, beam_right = sorted((first_x, second_x))
-                beam_left = max(beam_left, LAUNCH_X - 80)
-                beam_right = min(beam_right, 1320)
+                beam_left = max(beam_left, self.launch_x - 80)
+                beam_margin = 2.5 * self.notation_scale if self.clip_belt else 0
+                beam_right = min(beam_right, self._belt_event_right - beam_margin)
                 if beam_left < beam_right:
-                    self._line(beam_left, 230, beam_right, 230, CREAM, 5)
+                    self._line(beam_left, self._notation_top, beam_right, self._notation_top,
+                               CREAM, 5 * self.notation_scale)
         for bx in staff_bar_lines:
-            self._line(bx, 230, bx, 270, (255, 244, 224, 150), 1.5)
+            self._line(bx, self._notation_top, bx, 270, (255, 244, 224, 150), 1.5)
         self._belt_snapshot = tuple(snapshot)
         # 发射线
         line_pulse = .5 + .5 * math.sin(self._now * 5)
-        self.w._rounded_fill((LAUNCH_X - 4, y + 32, 8, height - 44),
+        self.w._rounded_fill((self.launch_x - 4, y + 32, 8, height - 44),
                              (*GOLD, 150 + int(70 * line_pulse)), 4)
-        self._text("ln-launch", "发射线", LAUNCH_X + 12, y + 16, 9, GOLD)
+        self._draw_belt_labels(session, position)
+
+    def _draw_belt_labels(self, session, position):
+        x, y, width, _ = self._belt_rect
+        self._text("ln-launch", "发射线", self.launch_x + 12, y + 16, 9, GOLD)
         # 段落标签
         if session.entry_time is not None and position < session.entry_time:
             self._text("ln-prep", "预备跟拍 PREP", x + width - 18, y + 16, 11, JADE,

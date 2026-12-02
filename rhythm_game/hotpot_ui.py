@@ -1009,7 +1009,8 @@ class HotpotStage:
                 self._text("hp-latency-hint", "建议有线", 1066, 452, 9, CORAL)
         self._text("hp-space-hint", "SPACE 备用", 1210, 492, 9, MUTED, anchor_x="right")
 
-    def _draw_feedback(self):
+    def _feedback_content(self):
+        """两种画幅共用同一判定反馈及其显示时机。"""
         app = self.w.controller
         event_text = getattr(self, "_event_text", None)
         show_note_result = (event_text in ("PERFECT!", "HIT!", "MISS")
@@ -1042,6 +1043,13 @@ class HotpotStage:
                     label = "PERFECT!" if abs(error) <= 35 else "HIT!"
             color = JUDGE_COLOR.get(title, CREAM_2)
             age = max(0.0, self._now - app.feedback_time)
+        return label, detail, color, age
+
+    def _draw_feedback(self):
+        content = self._feedback_content()
+        if content is None:
+            return
+        label, detail, color, age = content
         pop = 1 + .16 * math.exp(-age * 12)
         shake = math.sin(age * 55) * 4 * math.exp(-age * 8) if color in (CORAL, PINK) else 0
         self._text("hp-feedback-shadow", label, 642 + shake, 110, 28 * pop, NIGHT,
