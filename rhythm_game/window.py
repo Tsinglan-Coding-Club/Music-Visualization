@@ -27,7 +27,7 @@ class RhythmWindow(arcade.Window):
     """承载 RhythmApp 控制器；run 返回本轮统计，close 可以重复调用。"""
 
     def __init__(self, controller, visible=True, *, stage=False, stage_output=None,
-                 fullscreen=False, screen=None):
+                 fullscreen=False, screen=None, audience=False):
         self.controller = controller
         self._closed_once = False
         self._window_ready = False
@@ -49,6 +49,8 @@ class RhythmWindow(arcade.Window):
         self._started_at = None
         self._next_flush = perf_counter() + 1
         try:
+            if audience and not stage:
+                raise ValueError("audience 观众视图需要启用舞台模式")
             if stage_output is not None and (not stage or stage_output not in ("projector", "native")):
                 raise ValueError("stage_output 需要启用舞台模式，并选择 projector 或 native")
             output = None
@@ -91,6 +93,7 @@ class RhythmWindow(arcade.Window):
                     ((400, 688, 144, 58), "重置", "reset_round", False),
                 ]
                 self.stage = Stage32x10(self)
+                self.stage.audience_view = audience
             else:
                 self._buttons = [
                     ((64, 736, 120, 44), "播放", "start", True),
@@ -218,11 +221,15 @@ class RhythmWindow(arcade.Window):
         self._camera.use()
         self.stage.draw()
 
+    def _audience_view(self):
+        return self._stage_mode and getattr(self.stage, "audience_view", False)
+
     def _game_buttons(self):
         app = self.controller
+        started = getattr(app, "round_started", app.session.entry_time is not None)
         return [button for button in self._buttons
                 if not (button[2] == "toggle_pause" and not (app.desired_playing or app.paused))
-                and not (button[2] == "reset_round" and app.session.entry_time is None)]
+                and not (button[2] == "reset_round" and not started)]
 
     def on_key_press(self, symbol, modifiers):
         host_time = perf_counter()
@@ -233,10 +240,20 @@ class RhythmWindow(arcade.Window):
             self._settings.key_press(symbol, modifiers, host_time)
             return
         app = self.controller
+        if symbol == arcade.key.TAB and self._stage_mode:
+            # 观众视图只隐藏操作信息；所有快捷键在两种视图下都可用。
+            self.stage.audience_view = not self.stage.audience_view
+            return
         if symbol == arcade.key.F1:
             self.open_settings()
         elif symbol == arcade.key.SPACE:
             app.clap(host_time=host_time)
+        elif symbol == arcade.key.J:
+            app.clap(host_time=host_time, player=0)
+        elif symbol == arcade.key.K and getattr(app, "player_count", 1) >= 2:
+            app.clap(host_time=host_time, player=1)
+        elif symbol == arcade.key.L and getattr(app, "player_count", 1) >= 3:
+            app.clap(host_time=host_time, player=2)
         elif symbol in (arcade.key.ENTER, arcade.key.NUM_ENTER):
             if app.paused:
                 app.toggle_pause()
@@ -287,6 +304,8 @@ class RhythmWindow(arcade.Window):
         if self._settings is not None:
             self._settings.mouse_press(design_x, design_y)
             return
+        if self._audience_view():
+            return  # 观众视图不画按钮，也不响应点击
         left, top, width, height = self._settings_button
         if left <= design_x <= left + width and top <= design_y <= top + height:
             self.open_settings()
@@ -330,14 +349,41 @@ class RhythmWindow(arcade.Window):
                 self.close()
 
     def _stats(self):
+        app = self.controller
+        if getattr(app, "player_count", 1) <= 1:
+            return {
+                "hits": app.session.hits,
+                "misses": app.session.misses,
+                "mistakes": app.session.mistakes,
+                "failed": app.session.failed,
+                "accuracy": app.session.accuracy,
+                "underruns": app.engine.underruns,
+                "log": str(app.log_path),
+            }
+        players = [
+            {
+                "player": slot.index,
+                "name": slot.name,
+                "hits": slot.session.hits,
+                "misses": slot.session.misses,
+                "mistakes": slot.session.mistakes,
+                "failed": slot.session.failed,
+                "accuracy": slot.session.accuracy,
+            }
+            for slot in app.players
+        ]
+        hits = sum(item["hits"] for item in players)
+        misses = sum(item["misses"] for item in players)
+        mistakes = sum(item["mistakes"] for item in players)
         return {
-            "hits": self.controller.session.hits,
-            "misses": self.controller.session.misses,
-            "mistakes": self.controller.session.mistakes,
-            "failed": self.controller.session.failed,
-            "accuracy": self.controller.session.accuracy,
-            "underruns": self.controller.engine.underruns,
-            "log": str(self.controller.log_path),
+            "hits": hits,
+            "misses": misses,
+            "mistakes": mistakes,
+            "failed": app.round_all_failed,
+            "accuracy": hits / (hits + mistakes) if (hits + mistakes) else None,
+            "underruns": app.engine.underruns,
+            "log": str(app.log_path),
+            "players": players,
         }
 
     def run(self, demo_seconds=None, screenshot=None):

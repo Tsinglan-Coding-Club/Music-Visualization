@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 
 from rhythm_game.hotpot_ui import CREAM, GOLD, HotpotStage
 from rhythm_game.launcher_ui import BELT_ITEM_Y, LauncherStage
-from rhythm_game.stage_ui import Stage32x10
+from rhythm_game.stage_ui import LANE_BOTTOM, Stage32x10
 
 
 def make_stage(stage_type):
@@ -27,12 +27,13 @@ def make_stage(stage_type):
 
 class StageLaneTests(unittest.TestCase):
     def test_first_frame_and_same_time_span_fill_each_lane(self):
-        for stage_type, anchors in ((LauncherStage, (300, 540, 1256)),
-                                    (Stage32x10, (752, 1060, 2472))):
+        for stage_type, anchors, rect_y in ((LauncherStage, (300, 540, 1256), (360, 152)),
+                                            (Stage32x10, (700, 1060, 2472), (360, 152))):
             with self.subTest(stage=stage_type.__name__):
                 stage = make_stage(stage_type)
                 self.assertEqual((stage.pot_x, stage.launch_x, stage.belt_right), anchors)
-                self.assertEqual(stage._belt_rect, (anchors[1], 360, anchors[2] - anchors[1], 152))
+                self.assertEqual(stage._belt_rect,
+                                 (anchors[1], rect_y[0], anchors[2] - anchors[1], rect_y[1]))
                 self.assertEqual(stage._belt_x(7, 7), stage.launch_x)
                 self.assertAlmostEqual(stage._belt_x(7, 8), stage.launch_x - (anchors[2] - 26 - anchors[1]) / 3.2)
                 self.assertAlmostEqual(stage._belt_x(10.2, 7), stage.belt_right - 26)
@@ -54,7 +55,7 @@ class StageLaneTests(unittest.TestCase):
         for stage in (old, wide):
             stage._launch(None, 0.0, False, GOLD, True)
             flight = stage._flying[0]
-            self.assertEqual((flight.x0, flight.y0), (stage.launch_x, BELT_ITEM_Y))
+            self.assertEqual((flight.x0, flight.y0), (stage.launch_x, stage.belt_item_y))
             self.assertEqual(stage._rings[0].x, stage.launch_x)
             stage._find_target = Mock(return_value=None)
             stage._on_miss(0, False)
@@ -63,32 +64,33 @@ class StageLaneTests(unittest.TestCase):
             stage._spawn_result(True)
             self.assertEqual(stage._rings[-1].x, stage.pot_x)
             self.assertEqual(stage._spawn_confetti.call_args.args[0], stage.pot_x)
-        self.assertAlmostEqual(wide._flying[0].x1 - old._flying[0].x1, 452)
-        self.assertEqual(wide._flying[0].y1, old._flying[0].y1)
+        self.assertEqual(old.belt_item_y, BELT_ITEM_Y)
+        # 舞台锅缩放并下移后，零误差食材仍落在锅心附近、谱面下方。
+        self.assertLess(abs(wide._flying[0].x1 - wide.pot_x), 26 * wide.pot_scale + 1e-9)
+        self.assertGreater(wide._flying[0].y1, LANE_BOTTOM)
         self.assertAlmostEqual(wide._flying[0].size, old._flying[0].size * 1.45)
 
-    def test_pot_and_launcher_keep_sizes_and_vertical_positions(self):
-        stages = [make_stage(kind) for kind in (LauncherStage, Stage32x10)]
-        for stage in stages:
-            stage.w._rounded_fill = Mock()
-            stage._ellipse = Mock()
-            stage._line = Mock()
-            stage._draw_pot()
-            stage._draw_launcher()
-        for old_call, wide_call in zip(stages[0]._ellipse.call_args_list,
-                                       stages[1]._ellipse.call_args_list):
-            self.assertAlmostEqual(wide_call.args[0] - old_call.args[0], 452)
-            self.assertEqual(wide_call.args[1:], old_call.args[1:])
-        for old_call, wide_call in zip(stages[0]._line.call_args_list,
-                                       stages[1]._line.call_args_list):
-            self.assertAlmostEqual(wide_call.args[0] - old_call.args[0], 520)
-            self.assertAlmostEqual(wide_call.args[2] - old_call.args[2], 520)
-            self.assertEqual(wide_call.args[1::2], old_call.args[1::2])
+    def test_stage_pot_sits_left_of_the_belt_and_below_the_note_lane(self):
+        stage = make_stage(Stage32x10)
+        stage._ellipse = Mock()
+        stage.w._rounded_fill = Mock()
+        stage._landed, stage._splats = [], []
+        stage._draw_pot()
+        body = max(stage._ellipse.call_args_list, key=lambda c: c.args[2])
+        self.assertEqual(body.args[0], stage.pot_x)
+        self.assertLess(body.args[0] + body.args[2] / 2, stage.launch_x - 100)
+        self.assertGreater(body.args[1] - body.args[3] / 2, LANE_BOTTOM)
+
+    def test_stage_belt_hides_old_floating_notation(self):
+        stage = make_stage(Stage32x10)
+        self.assertFalse(stage.belt_notation)
+        self.assertTrue(make_stage(LauncherStage).belt_notation)
 
     def test_right_padding_bounds_food_tails_rests_ticks_beams_and_preview(self):
         for phase in ("waiting", "playing"):
             with self.subTest(phase=phase):
-                stage = make_stage(Stage32x10)
+                stage = make_stage(LauncherStage)
+                stage.clip_belt = True
                 right = stage._belt_content_right
                 # 一条长音留在带内；另一枚带附点音符与休止在右边缘，不应画出。
                 def target(index, x, denominator=4, dots=0, beats=None):
@@ -157,7 +159,7 @@ class StageLaneTests(unittest.TestCase):
         note = self._note(0, 0)
         old, wide = make_stage(LauncherStage), make_stage(Stage32x10)
         self.assertEqual((old.food_scale, old.notation_scale, old.clip_belt), (1, 1, False))
-        self.assertAlmostEqual(wide._food_for(note)[1], old._food_for(note)[1] * 1.45)
+        self.assertAlmostEqual(wide._food_for(note)[1], old._food_for(note)[1] * wide.food_scale)
         wide._launch(note, 0, False, GOLD, True)
         self.assertEqual(wide._flying[0].size, wide._food_for(note)[1])
         wide._find_target = Mock(return_value=note)
@@ -165,7 +167,7 @@ class StageLaneTests(unittest.TestCase):
         self.assertEqual(wide._dropped[0].size, wide._food_for(note)[1])
 
     def test_scaled_downbeat_and_eighth_beam_align_with_stems_and_barline(self):
-        for kind in (LauncherStage, Stage32x10):
+        for kind in (LauncherStage,):
             with self.subTest(stage=kind.__name__):
                 stage = make_stage(kind)
                 first = self._note(0, 0, denominator=8)
@@ -187,7 +189,7 @@ class StageLaneTests(unittest.TestCase):
 
     def test_scaled_rest_and_dots_follow_notation_geometry(self):
         for stage_type, expected_scale, expected_font_size in (
-            (LauncherStage, 1.0, 22.5), (Stage32x10, 1.4, 31.5),
+            (LauncherStage, 1.0, 22.5),
         ):
             with self.subTest(stage=stage_type.__name__):
                 stage = make_stage(stage_type)
@@ -227,7 +229,7 @@ class StageLaneTests(unittest.TestCase):
                             for c in stage._line.call_args_list))
 
     def test_offscreen_song_targets_are_culled_before_food_size_calculation(self):
-        for kind in (LauncherStage, Stage32x10):
+        for kind in (LauncherStage,):
             with self.subTest(stage=kind.__name__):
                 stage = make_stage(kind)
                 notes = [self._note(0, 0)]

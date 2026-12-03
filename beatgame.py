@@ -16,11 +16,17 @@ def main():
     parser.add_argument("--stage", action="store_true", help="启用 32:10 舞台，默认预压缩供投屏设备拉满")
     parser.add_argument("--stage-output", choices=("projector", "native"),
                         help="projector 按投屏信号预压缩（默认），native 等比预览或直连显示")
+    parser.add_argument("--audience", action="store_true",
+                        help="舞台以观众视图启动：隐藏按钮、按键提示与毫秒误差；运行中按 Tab 切换")
+    parser.add_argument("--players", type=int, choices=(1, 2, 3),
+                        help="覆盖同时游玩的玩家人数（1～3）")
     parser.add_argument("--fullscreen", action="store_true", help="在输出屏当前原生尺寸下无边框全屏")
     parser.add_argument("--screen", type=int, help="全屏输出屏编号，从 0 开始；默认使用系统默认屏")
     args = parser.parse_args()
     if args.stage_output is not None and not args.stage:
         parser.error("--stage-output 需要配合 --stage")
+    if args.audience and not args.stage:
+        parser.error("--audience 需要配合 --stage")
     if args.screen is not None and (args.screen < 0 or not args.fullscreen):
         parser.error("--screen 必须为非负整数，且需要配合 --fullscreen")
     if args.demo_seconds is not None and not 0 < args.demo_seconds <= 600:
@@ -44,32 +50,49 @@ def main():
             print("\n在 config.toml 的 [audio] 把 device 填成设备名或编号；"
                   "拍手声明显滞后时优先换内置扬声器或有线耳机。")
             return 0
+        from dataclasses import replace
         from rhythm_game.configuration import load_config
         from rhythm_game.audio import AudioEngine
-        from rhythm_game.app import RhythmApp, make_chart
+        from rhythm_game.app import RhythmApp, make_chart, make_player_charts
         if args.check:
             config = load_config(args.config)
+            if args.players is not None and args.players != config.player_count:
+                names = tuple(config.name_for_player(i) for i in range(args.players))
+                patterns = tuple(config.patterns_for_player(i) for i in range(args.players))
+                config = replace(config, player_count=args.players, player_names=names,
+                                 player_patterns=patterns)
             engine = AudioEngine(config)
-            chart = make_chart(config, engine.duration)
+            charts = make_player_charts(config, engine.duration)
+            chart = charts[0] if charts else make_chart(config, engine.duration)
             print(f"音乐：{config.music_path.name}，{engine.duration:.3f}s，{engine.sample_rate}Hz")
             print(f"速度：四分音符 = {config.bpm:g}；首拍：{chart.start:.3f}s；目标数：{len(chart.targets)}")
             game_bars = ("自动（用满剩余完整小节）" if config.game_bars == 0
                          else f"{config.game_bars} 小节")
             print(f"拍号：{config.beats_per_bar}/4；循环谱面：{len(config.patterns)} 小节；"
-                  f"正式游戏：{game_bars}；错误上限：{config.max_mistakes or '不限'}")
+                  f"正式游戏：{game_bars}；错误上限：{config.max_mistakes or '不限'}；玩家：{config.player_count} 人")
+            if config.player_count > 1:
+                for index, player_chart in enumerate(charts):
+                    print(f"  {config.name_for_player(index)}：{len(player_chart.patterns)} 小节循环，"
+                          f"目标数 {len(player_chart.targets)}")
             print("配置与音乐检查通过；尚未打开音频设备。")
             return 0
         app = RhythmApp(args.config, enable_input=args.demo_seconds is None,
-                        audio_device=args.audio_device)
+                        audio_device=args.audio_device, player_count=args.players)
         try:
             from rhythm_game.window import RhythmWindow
             window = RhythmWindow(app, stage=args.stage, stage_output=args.stage_output,
-                                  fullscreen=args.fullscreen, screen=args.screen)
+                                  fullscreen=args.fullscreen, screen=args.screen,
+                                  audience=args.audience)
             result = window.run(args.demo_seconds, args.screenshot)
         finally:
             app.close()
         print(f"本轮命中 {result['hits']}，漏拍 {result['misses']}，错误 {result['mistakes']}，"
               f"{'失败' if result['failed'] else '未失败'}，音频欠载 {result['underruns']}")
+        for item in result.get("players", ()):
+            acc = f"{item['accuracy']:.0%}" if item["accuracy"] is not None else "—"
+            state = "已出局" if item["failed"] else "未出局"
+            print(f"  {item['name']}：命中 {item['hits']}，漏拍 {item['misses']}，"
+                  f"错误 {item['mistakes']}，正确率 {acc}（{state}）")
         estimate = app.engine.latency_summary()
         if estimate["count"]:
             print(f"软件排程至计划 DAC 输出估计：P50 {estimate['p50_ms']:.1f}ms，"

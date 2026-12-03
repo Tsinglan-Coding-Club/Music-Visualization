@@ -226,6 +226,7 @@ class RhythmSession:
         self.round_end_time: float | None = None
         self.round_game_bars: int | None = None
         self.attributed_bar: int | None = None
+        self._entry_bar: int | None = None
         self.score_chart: RhythmChart | None = None
         self.states: dict[int, str] = {}
         self.rest_states: dict[int, str] = {}
@@ -255,6 +256,7 @@ class RhythmSession:
         effective_bars = self.game_bars if game_bars is None else game_bars
         effective_bars = max(1, effective_bars)
         self.round_game_bars = effective_bars
+        self._entry_bar = entry_bar
         self.entry_time = self.chart._downbeat_times[entry_bar - 1]
         self.round_end_time = min(self.entry_time + effective_bars * self.chart.bar_seconds,
                                   self.chart.duration_seconds)
@@ -322,6 +324,19 @@ class RhythmSession:
                     attributed_bar=attributed_bar, preparation_start=preparation_start,
                     game_bars=game_bars)
         return True
+
+    def sync_start_from(self, other: "RhythmSession") -> None:
+        """与另一名已启动的玩家同步进入同一预备小节与正式小节，各自保留独立谱面。"""
+        if other.entry_time is None or other._entry_bar is None:
+            raise ValueError("源会话尚未启动，无法同步")
+        self._enter(
+            other._entry_bar,
+            other._armed_at,
+            trigger_time=other.trigger_time,
+            attributed_bar=other.attributed_bar,
+            preparation_start=other.preparation_start_time,
+            game_bars=other.round_game_bars,
+        )
 
     def arm(self, time: float) -> float | None:
         """测试辅助：直接选择 >= time 的正式小节；允许 EOF 截短。"""

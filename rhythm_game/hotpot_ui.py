@@ -1093,8 +1093,10 @@ class HotpotStage:
             self._pill(rect, (62, 46, 42), (98, 70, 56), radius=18)
             self._text(("hp-button-ghost", action), label, rect[0] + 46, rect[1] + 12, 15,
                        (150, 120, 108))
-        hint = "SPACE 备用 · A 拍掌" if app.clap_input is not None else "SPACE · 拍手"
-        self._text("hp-footer-hint", hint, 1210, 744, 11, MUTED, anchor_x="right")
+        self._text("hp-footer-hint", self._footer_hint(app), 1210, 744, 11, MUTED, anchor_x="right")
+
+    def _footer_hint(self, app):
+        return "SPACE 备用 · A 拍掌" if app.clap_input is not None else "SPACE · 拍手"
 
     def _triangle(self, x, y, size, color):
         sx, sy = self.w._point(x, y)
