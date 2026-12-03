@@ -13,10 +13,14 @@ def main():
     parser.add_argument("--check", action="store_true", help="验证配置、解码音乐与生成目标，不播放声音")
     parser.add_argument("--demo-seconds", type=float, help="运行指定秒数的自动软件输入验证，然后退出")
     parser.add_argument("--screenshot", type=Path, help="自动验证结束时保存画面，配合 --demo-seconds")
-    parser.add_argument("--stage", action="store_true", help="启用 32:10 舞台；预览高度由配置窗口宽度计算")
+    parser.add_argument("--stage", action="store_true", help="启用 32:10 舞台，默认预压缩供投屏设备拉满")
+    parser.add_argument("--stage-output", choices=("projector", "native"),
+                        help="projector 按投屏信号预压缩（默认），native 等比预览或直连显示")
     parser.add_argument("--fullscreen", action="store_true", help="在输出屏当前原生尺寸下无边框全屏")
     parser.add_argument("--screen", type=int, help="全屏输出屏编号，从 0 开始；默认使用系统默认屏")
     args = parser.parse_args()
+    if args.stage_output is not None and not args.stage:
+        parser.error("--stage-output 需要配合 --stage")
     if args.screen is not None and (args.screen < 0 or not args.fullscreen):
         parser.error("--screen 必须为非负整数，且需要配合 --fullscreen")
     if args.demo_seconds is not None and not 0 < args.demo_seconds <= 600:
@@ -59,8 +63,8 @@ def main():
                         audio_device=args.audio_device)
         try:
             from rhythm_game.window import RhythmWindow
-            window = RhythmWindow(app, stage=args.stage, fullscreen=args.fullscreen,
-                                  screen=args.screen)
+            window = RhythmWindow(app, stage=args.stage, stage_output=args.stage_output,
+                                  fullscreen=args.fullscreen, screen=args.screen)
             result = window.run(args.demo_seconds, args.screenshot)
         finally:
             app.close()

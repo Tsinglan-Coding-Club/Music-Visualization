@@ -26,7 +26,8 @@ FONT_NAMES = ("PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Heiti SC", 
 class RhythmWindow(arcade.Window):
     """承载 RhythmApp 控制器；run 返回本轮统计，close 可以重复调用。"""
 
-    def __init__(self, controller, visible=True, *, stage=False, fullscreen=False, screen=None):
+    def __init__(self, controller, visible=True, *, stage=False, stage_output=None,
+                 fullscreen=False, screen=None):
         self.controller = controller
         self._closed_once = False
         self._window_ready = False
@@ -36,6 +37,7 @@ class RhythmWindow(arcade.Window):
         self._buttons = []
         self._settings = None
         self._stage_mode = stage
+        self._projector_output = stage and stage_output != "native"
         self._settings_button = (2296, 42, 176, 54) if stage else (1128, 28, 104, 40)
         self._camera = None
         self._scale = 1.0
@@ -47,6 +49,8 @@ class RhythmWindow(arcade.Window):
         self._started_at = None
         self._next_flush = perf_counter() + 1
         try:
+            if stage_output is not None and (not stage or stage_output not in ("projector", "native")):
+                raise ValueError("stage_output 需要启用舞台模式，并选择 projector 或 native")
             output = None
             if screen is not None:
                 if not fullscreen:
@@ -56,7 +60,9 @@ class RhythmWindow(arcade.Window):
                     raise ValueError(f"输出屏编号 {screen} 无效；可用范围为 0～{len(screens) - 1}")
                 output = screens[screen]
             width = controller.config.width
-            height = max(1, round(width * DESIGN_HEIGHT / STAGE_WIDTH)) if stage else controller.config.height
+            height = controller.config.height
+            if stage and not self._projector_output:
+                height = max(1, round(width * DESIGN_HEIGHT / STAGE_WIDTH))
             super().__init__(
                 width,
                 height,
@@ -98,27 +104,31 @@ class RhythmWindow(arcade.Window):
 
     def _resize_layout(self, width, height):
         width, height = max(width, 1), max(height, 1)
+        # 先在观众最终看到的画幅中排版，再由相机将整帧映射到投屏信号。
+        # 字形、线宽、粒子和设置页也经过同一次水平变换。
+        projection_width = height * STAGE_WIDTH / DESIGN_HEIGHT if self._projector_output else width
+        self._output_scale_x = width / projection_width
         self._design_width = STAGE_WIDTH if self._stage_mode and self._settings is None else DESIGN_WIDTH
-        self._scale = min(width / self._design_width, height / DESIGN_HEIGHT)
-        self._offset_x = (width - self._design_width * self._scale) / 2
+        self._scale = min(projection_width / self._design_width, height / DESIGN_HEIGHT)
+        self._offset_x = (projection_width - self._design_width * self._scale) / 2
         self._offset_y = (height - DESIGN_HEIGHT * self._scale) / 2
         if self._camera is not None:
-            self._camera.projection = arcade.LRBT(0, width, 0, height)
+            self._camera.projection = arcade.LRBT(0, projection_width, 0, height)
             # Arcade 默认 framebuffer 会自行乘 Retina 像素比例；这里用逻辑尺寸，
             # 否则视口被二次放大，标题和右侧内容会落在实际屏幕之外。
             self._camera.viewport = arcade.LBWH(0, 0, width, height)
             if self._stage_mode:
                 # 在非目标比例输出时也让飞散的彩纸和设置页装饰止于画幅边界。
-                self._camera.scissor = arcade.LBWH(
-                    self._offset_x, self._offset_y,
-                    self._design_width * self._scale, DESIGN_HEIGHT * self._scale,
-                )
+                left = round(self._offset_x * self._output_scale_x)
+                right = round((self._offset_x + self._design_width * self._scale) * self._output_scale_x)
+                self._camera.scissor = arcade.LBWH(left, self._offset_y, right - left,
+                                                   DESIGN_HEIGHT * self._scale)
 
     def on_resize(self, width, height):
         self._resize_layout(width, height)
 
     def _point(self, x, y):
-        """设计左上坐标转为窗口左下坐标；留白不改变画面纵横比。"""
+        """将左上原点的设计坐标转为相机投影坐标。"""
         return (
             self._offset_x + x * self._scale,
             self._offset_y + (DESIGN_HEIGHT - y) * self._scale,
@@ -270,7 +280,7 @@ class RhythmWindow(arcade.Window):
     def on_mouse_press(self, x, y, button, modifiers):
         if self._closed_once or button != arcade.MOUSE_BUTTON_LEFT:
             return
-        design_x = (x - self._offset_x) / self._scale
+        design_x = (x / self._output_scale_x - self._offset_x) / self._scale
         design_y = DESIGN_HEIGHT - (y - self._offset_y) / self._scale
         if not (0 <= design_x <= self._design_width and 0 <= design_y <= DESIGN_HEIGHT):
             return
