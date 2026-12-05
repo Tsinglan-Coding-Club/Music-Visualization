@@ -198,6 +198,21 @@ python beatgame.py --demo-seconds 22 --screenshot tmp/rounds-live-result.png
 
 `--check` 只验证配置、解码音乐与生成目标，不打开音频设备。自动验证会播放音乐并注入已知拍掌时间戳，明确标为软件验证；不能替代真实 Joy-Con、按键或音频延迟测试。每次练习的配置、输入时间、匹配目标与判定结果写入本机 `logs/`。
 
+## 网页演示版与 GitHub Pages 部署
+
+仓库提供纯前端静态网页演示版（`web/`），通过浏览器中的 **Pyodide（WebAssembly）** 直接运行现有 `rhythm_game/` 判定与界面逻辑，并以轻量 Canvas2D + Web Audio 适配层（`web/runtime/` 与 `web/js/`）替代桌面 OpenGL 和 `sounddevice` 音频流，可直接部署至 GitHub Pages 供远程试玩与效果预览。
+
+- 默认打开为**桌面模式（1280×800）、1 人游玩**，内置更新版《节奏火锅》示例音轨（`web/tracks/rhythm-hotpot.mp3`，实测主速度 140 BPM，首拍 0.40 秒起）与一条程序合成的 140 BPM 备用演示节拍；顶栏支持一键切换**桌面 / 32:10 舞台模式**、**1～3 人**、**排练 / 观众视图**、**内置曲目**以及**上传本地音频**（MP3/WAV/OGG/M4A 等），底栏与键盘 `Space / J / K / L / Enter / P / R / F1` 均可直接操作。
+- 本地构建与预览：
+
+```sh
+python3 tools/build_web.py --output dist/web
+python3 -m http.server 8765 -d dist/web
+```
+
+- 新增或替换内置曲目时，将音频放入 `web/tracks/` 并在 [web/tracks/tracks.json](web/tracks/tracks.json) 登记对应的 `bpm`、`beat_start_seconds` 与谱面即可；仓库已配置 `.github/workflows/deploy-pages.yml`，推送到 `main` 后会自动构建 `dist/web` 并发布至 GitHub Pages。
+- **注意**：网页演示版仅用于远程预览画面、节奏规则与交互流程；浏览器 Web Audio 与主线程渲染的延迟特性不等同于桌面 `sounddevice` 低延迟音频流，也不能替代演出现场硬件实测。
+
 ## 开发资料与同步范围
 
 - [规则与画面要求](docs/rhythm-game-rules.md)

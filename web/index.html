@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>《主音归来》节奏火锅 · 网页演示版</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div id="workspace-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span class="brand-title">主音归来 · 节奏火锅</span>
+        <span id="status-badge" class="status-badge">准备中…</span>
+      </div>
+
+      <div class="toolbar-controls">
+        <div class="segmented" role="group" aria-label="画面模式">
+          <button id="mode-desktop" type="button" class="seg-btn active">桌面 1280×800</button>
+          <button id="mode-stage" type="button" class="seg-btn">舞台 32:10</button>
+        </div>
+
+        <div class="segmented" role="group" aria-label="玩家人数">
+          <button id="players-1" type="button" class="seg-btn active">1人</button>
+          <button id="players-2" type="button" class="seg-btn">2人</button>
+          <button id="players-3" type="button" class="seg-btn">3人</button>
+        </div>
+
+        <button id="toggle-audience" type="button" class="pill-btn hidden">排练视图</button>
+
+        <label class="track-picker">
+          <span>曲目</span>
+          <select id="track-select" aria-label="选择曲目"></select>
+        </label>
+
+        <button id="btn-upload" type="button" class="pill-btn">上传音频</button>
+        <input id="audio-upload-input" type="file" accept="audio/*,.mp3,.wav,.ogg,.flac,.m4a" hidden />
+
+        <button id="btn-fullscreen" type="button" class="pill-btn">全屏</button>
+      </div>
+    </header>
+
+    <main class="stage-viewport">
+      <div id="canvas-frame" class="canvas-frame">
+        <canvas id="game-canvas"></canvas>
+        <div id="loading-overlay" class="loading-overlay">
+          <div class="loading-card">
+            <div class="spinner"></div>
+            <h2 id="loading-text">正在初始化网页版《节奏火锅》…</h2>
+            <p id="loading-sub">首次打开需加载 Pyodide（WebAssembly），请稍候</p>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <footer class="bottom-bar">
+      <div class="bottom-actions">
+        <button id="ctrl-play" type="button" class="action-btn primary">播放 (Enter)</button>
+        <button id="clap-a" type="button" class="action-btn clap clap-a">拍手 A (Space / J)</button>
+        <button id="clap-b" type="button" class="action-btn clap clap-b hidden">拍手 B (K)</button>
+        <button id="clap-c" type="button" class="action-btn clap clap-c hidden">拍手 C (L)</button>
+        <button id="ctrl-reset" type="button" class="action-btn">重置 (R)</button>
+        <button id="ctrl-settings" type="button" class="action-btn">设置 (F1)</button>
+      </div>
+      <div id="footer-hint" class="footer-hint">
+        Enter 播放 · Space 拍手 · P 暂停 · R 重置 · F1 设置/校准
+      </div>
+    </footer>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

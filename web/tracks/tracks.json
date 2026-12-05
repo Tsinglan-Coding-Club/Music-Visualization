@@ -1,0 +1,58 @@
+{
+  "default_track_id": "rhythm-hotpot",
+  "tracks": [
+    {
+      "id": "rhythm-hotpot",
+      "title": "《节奏火锅》",
+      "subtitle": "更新版主音伴奏 · 140 BPM · 4/4 拍",
+      "file": "rhythm-hotpot.mp3",
+      "virtual_name": "rhythm-hotpot.mp3",
+      "synth": false,
+      "bpm": 140.0,
+      "beat_start_seconds": 0.40,
+      "beat_offset_ms": 0.0,
+      "beats_per_bar": 4,
+      "game_bars": 0,
+      "max_mistakes": 50,
+      "patterns": [
+        [4, 8, 8, 4, "r4"],
+        [8, 8, 8, 8, "r4", 4]
+      ],
+      "patterns_2": [
+        ["r4", 4, 4, 8, 8],
+        ["r4", 4, 4, 4]
+      ],
+      "patterns_3": [
+        [8, 8, 4, "r4", 4],
+        [4, 4, "r8", 8, 8, 8]
+      ]
+    },
+    {
+      "id": "synth-hotpot-140",
+      "title": "演示节拍（140 BPM 合成）",
+      "subtitle": "内置程序合成鼓点与和弦 · 无需外部音频",
+      "file": null,
+      "virtual_name": "demo-hotpot-140bpm.wav",
+      "synth": true,
+      "duration_seconds": 64.0,
+      "bpm": 140.0,
+      "beat_start_seconds": 4.0,
+      "beat_offset_ms": 0.0,
+      "beats_per_bar": 4,
+      "game_bars": 0,
+      "max_mistakes": 50,
+      "patterns": [
+        [4, 8, 8, 4, "r4"],
+        [8, 8, 8, 8, "r4", 4]
+      ],
+      "patterns_2": [
+        ["r4", 4, 4, 8, 8],
+        ["r4", 4, 4, 4]
+      ],
+      "patterns_3": [
+        [8, 8, 4, "r4", 4],
+        [4, 4, "r8", 8, 8, 8]
+      ]
+    }
+  ]
+}
