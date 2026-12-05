@@ -426,6 +426,10 @@ _FIELD_META = {
 _TRACK_TITLE_PAIRS = {
     "《节奏火锅》": ("Rhythm Hotpot", "《节奏火锅》"),
     "Rhythm Hotpot": ("Rhythm Hotpot", "《节奏火锅》"),
+    "《节奏火锅》游戏2": ("Rhythm Hotpot (Game 2)", "《节奏火锅》游戏2"),
+    "Rhythm Hotpot (Game 2)": ("Rhythm Hotpot (Game 2)", "《节奏火锅》游戏2"),
+    "《节奏火锅》游戏3": ("Rhythm Hotpot (Game 3)", "《节奏火锅》游戏3"),
+    "Rhythm Hotpot (Game 3)": ("Rhythm Hotpot (Game 3)", "《节奏火锅》游戏3"),
     "演示节拍（140 BPM 合成）": ("Demo Beat (140 BPM Synth)", "演示节拍（140 BPM 合成）"),
     "Demo Beat (140 BPM Synth)": ("Demo Beat (140 BPM Synth)", "演示节拍（140 BPM 合成）"),
 }

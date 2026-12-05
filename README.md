@@ -203,7 +203,7 @@ python beatgame.py --demo-seconds 22 --screenshot tmp/rounds-live-result.png
 
 仓库提供纯前端静态网页演示版（`web/`），通过浏览器中的 **Pyodide（WebAssembly）** 直接运行现有 `rhythm_game/` 判定与界面逻辑，并以轻量 Canvas2D + Web Audio 适配层（`web/runtime/` 与 `web/js/`）替代桌面 OpenGL 和 `sounddevice` 音频流，可直接部署至 GitHub Pages 供远程试玩与效果预览。
 
-- 默认打开为**英语界面（`EN`）＋桌面模式（1280×800）、1 人游玩**，内置更新版《节奏火锅》示例音轨（`web/tracks/rhythm-hotpot.mp3`，实测主速度 140 BPM，首拍 0.40 秒起）与一条程序合成的 140 BPM 备用演示节拍；顶栏支持实时切换 **`EN / 中文`**（与画布页眉、设置页及 `F2` 快捷键同步）、**桌面 / 32:10 舞台模式**、**1～3 人**、**排练 / 观众视图**、**内置曲目**以及**上传本地音频**（MP3/WAV/OGG/M4A 等），底栏与键盘 `Space / A / J / K / L / Enter / P / R / F1 / F2` 均可直接操作；首次拍手前仅显示提示而不剧透谱面。
+- 默认打开为**英语界面（`EN`）＋桌面模式（1280×800）、1 人游玩**，内置三首伴奏音轨（`web/tracks/rhythm-hotpot.mp3` 实测 140 BPM、首拍 0.40s，`web/tracks/rhythm-hotpot-game2.mp3` 音频分析估计约 144.6 BPM、首拍 0.265s，`web/tracks/rhythm-hotpot-game3.mp3` 音频分析估计约 143 BPM、首拍 0.13s）与一条程序合成的 140 BPM 备用演示节拍；顶栏支持实时切换 **`EN / 中文`**（与画布页眉、设置页及 `F2` 快捷键同步）、**桌面 / 32:10 舞台模式**、**1～3 人**、**排练 / 观众视图**、**内置曲目**以及**上传本地音频**（MP3/WAV/OGG/M4A 等），底栏与键盘 `Space / A / J / K / L / Enter / P / R / F1 / F2` 均可直接操作；首次拍手前仅显示提示而不剧透谱面。
 - 本地构建与预览：
 
 ```sh

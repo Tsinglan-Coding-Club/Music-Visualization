@@ -3,7 +3,7 @@
 path = "music/Rhythm hot pot vocal1001.mp3"
 volume = 0.65
 # 屏幕显示的曲目名，按文件名登记；未登记的曲目显示文件名。
-titles = { "Rhythm hot pot vocal1001.mp3" = "《节奏火锅》" }
+titles = { "Rhythm hot pot vocal1001.mp3" = "《节奏火锅》", "rhythm hot pot 游戏2.mp3" = "《节奏火锅》游戏2", "rhythm hot pot 游戏3.mp3" = "《节奏火锅》游戏3" }
 
 [rhythm]
 bpm = 140.0                         # 示例曲目参数；可在设置页手动修改或速度校准

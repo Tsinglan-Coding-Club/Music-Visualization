@@ -32,6 +32,66 @@
       ]
     },
     {
+      "id": "rhythm-hotpot-game2",
+      "title": "Rhythm Hotpot (Game 2)",
+      "title_en": "Rhythm Hotpot (Game 2)",
+      "title_zh": "《节奏火锅》游戏2",
+      "subtitle": "Game 2 track · 144.6 BPM · 4/4",
+      "subtitle_en": "Game 2 track · 144.6 BPM · 4/4",
+      "subtitle_zh": "游戏2 伴奏 · 144.6 BPM · 4/4 拍",
+      "file": "rhythm-hotpot-game2.mp3",
+      "virtual_name": "rhythm-hotpot-game2.mp3",
+      "synth": false,
+      "bpm": 144.6,
+      "beat_start_seconds": 0.265,
+      "beat_offset_ms": 0.0,
+      "beats_per_bar": 4,
+      "game_bars": 0,
+      "max_mistakes": 50,
+      "patterns": [
+        [4, 8, 8, 4, "r4"],
+        [8, 8, 8, 8, "r4", 4]
+      ],
+      "patterns_2": [
+        ["r4", 4, 4, 8, 8],
+        ["r4", 4, 4, 4]
+      ],
+      "patterns_3": [
+        [8, 8, 4, "r4", 4],
+        [4, 4, "r8", 8, 8, 8]
+      ]
+    },
+    {
+      "id": "rhythm-hotpot-game3",
+      "title": "Rhythm Hotpot (Game 3)",
+      "title_en": "Rhythm Hotpot (Game 3)",
+      "title_zh": "《节奏火锅》游戏3",
+      "subtitle": "Game 3 track · 143 BPM · 4/4",
+      "subtitle_en": "Game 3 track · 143 BPM · 4/4",
+      "subtitle_zh": "游戏3 伴奏 · 143 BPM · 4/4 拍",
+      "file": "rhythm-hotpot-game3.mp3",
+      "virtual_name": "rhythm-hotpot-game3.mp3",
+      "synth": false,
+      "bpm": 143.0,
+      "beat_start_seconds": 0.13,
+      "beat_offset_ms": 0.0,
+      "beats_per_bar": 4,
+      "game_bars": 0,
+      "max_mistakes": 50,
+      "patterns": [
+        [4, 8, 8, 4, "r4"],
+        [8, 8, 8, 8, "r4", 4]
+      ],
+      "patterns_2": [
+        ["r4", 4, 4, 8, 8],
+        ["r4", 4, 4, 4]
+      ],
+      "patterns_3": [
+        [8, 8, 4, "r4", 4],
+        [4, 4, "r8", 8, 8, 8]
+      ]
+    },
+    {
       "id": "synth-hotpot-140",
       "title": "Demo Beat (140 BPM Synth)",
       "title_en": "Demo Beat (140 BPM Synth)",
