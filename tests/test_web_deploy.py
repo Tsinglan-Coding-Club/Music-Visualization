@@ -127,6 +127,8 @@ class WebDeployBuildTests(unittest.TestCase):
                 [t["id"] for t in tracks["tracks"]],
                 ["rhythm-hotpot", "rhythm-hotpot-game2", "rhythm-hotpot-game3", "synth-hotpot-140"],
             )
+            game3_meta = next(t for t in tracks["tracks"] if t["id"] == "rhythm-hotpot-game3")
+            self.assertEqual(game3_meta["beat_start_seconds"], 0.97)
 
             with zipfile.ZipFile(out / "app_bundle.zip") as zf:
                 names = set(zf.namelist())
@@ -419,10 +421,11 @@ class WebGameHostIntegrationTests(unittest.TestCase):
                     "title_zh": "《节奏火锅》游戏3",
                     "virtual_name": "rhythm-hotpot-game3.mp3",
                     "bpm": 143.0,
-                    "beat_start_seconds": 0.13,
+                    "beat_start_seconds": 0.97,
                 })))
                 self.assertEqual(s_game3["bpm"], 143.0)
                 self.assertEqual(s_game3["track_file"], "rhythm-hotpot-game3.mp3")
+                self.assertEqual(host.app.config.beat_start_seconds, 0.97)
                 canvas_mock.calls.clear()
                 host.frame(0.016)
                 g3_texts = [c[1] for c in canvas_mock.calls if c[0] == "draw_text"]
@@ -439,47 +442,6 @@ class WebGameHostIntegrationTests(unittest.TestCase):
                 host.open_settings()
                 s_set = json.loads(host.frame(0.016))
                 self.assertTrue(s_set["settings_open"])
-                s_game2 = json.loads(host.select_track(json.dumps({
-                    "id": "rhythm-hotpot-game2",
-                    "title": "Rhythm Hotpot (Game 2)",
-                    "title_en": "Rhythm Hotpot (Game 2)",
-                    "title_zh": "《节奏火锅》游戏2",
-                    "virtual_name": "rhythm-hotpot-game2.mp3",
-                    "bpm": 144.6,
-                    "beat_start_seconds": 0.265,
-                })))
-                self.assertEqual(s_game2["bpm"], 144.6)
-                self.assertEqual(s_game2["track_file"], "rhythm-hotpot-game2.mp3")
-                canvas_mock.calls.clear()
-                host.frame(0.016)
-                g2_texts = [c[1] for c in canvas_mock.calls if c[0] == "draw_text"]
-                self.assertIn("♪  Rhythm Hotpot (Game 2)", g2_texts)
-                self.assertIn("144.6 BPM", g2_texts)
-
-                s_game3 = json.loads(host.select_track(json.dumps({
-                    "id": "rhythm-hotpot-game3",
-                    "title": "Rhythm Hotpot (Game 3)",
-                    "title_en": "Rhythm Hotpot (Game 3)",
-                    "title_zh": "《节奏火锅》游戏3",
-                    "virtual_name": "rhythm-hotpot-game3.mp3",
-                    "bpm": 143.0,
-                    "beat_start_seconds": 0.13,
-                })))
-                self.assertEqual(s_game3["bpm"], 143.0)
-                self.assertEqual(s_game3["track_file"], "rhythm-hotpot-game3.mp3")
-                canvas_mock.calls.clear()
-                host.frame(0.016)
-                g3_texts = [c[1] for c in canvas_mock.calls if c[0] == "draw_text"]
-                self.assertIn("♪  Rhythm Hotpot (Game 3)", g3_texts)
-                self.assertIn("143 BPM", g3_texts)
-
-                canvas_mock.calls.clear()
-                host.set_language("zh")
-                host.frame(0.016)
-                g3_zh_texts = [c[1] for c in canvas_mock.calls if c[0] == "draw_text"]
-                self.assertIn("♪  《节奏火锅》游戏3", g3_zh_texts)
-                host.set_language("en")
-
                 host.open_settings()
                 host.app.close()
         finally:
