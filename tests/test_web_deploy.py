@@ -126,6 +126,7 @@ class WebDeployBuildTests(unittest.TestCase):
                 names = set(zf.namelist())
             self.assertIn("rhythm_game/app.py", names)
             self.assertIn("rhythm_game/i18n.py", names)
+            self.assertIn("rhythm_game/ui_theme.py", names)
             self.assertIn("rhythm_game/window.py", names)
             self.assertIn("web_runtime/bootstrap.py", names)
             self.assertNotIn("rhythm_game/glove.py", names)
@@ -208,6 +209,13 @@ class WebArcadeAdapterTests(unittest.TestCase):
         self.assertAlmostEqual(draw_call[3], 200.0)  # 800 - 600
         self.assertEqual(draw_call[5], "center")
         self.assertEqual(draw_call[6], "top")
+
+        bold_label = web_arcade.Text("Combo", 100, 500, (255, 255, 255), font_size=14,
+                                     bold=True, anchor_x="center", anchor_y="center")
+        bold_label.draw()
+        bold_call = self.bridge.calls[-1]
+        self.assertTrue(bold_call[4].startswith("600 "))
+        self.assertEqual(bold_call[6], "middle")
 
 
 class WebAudioEngineTests(unittest.TestCase):

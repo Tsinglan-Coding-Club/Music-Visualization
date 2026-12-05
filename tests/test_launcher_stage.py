@@ -472,7 +472,7 @@ class LauncherRhythmNotationTests(unittest.TestCase):
         stage._draw_stats_card()
         stage._draw_feedback()
         en_texts = [call.args[1] for call in stage._text.call_args_list]
-        for expected in ("Rhythm Hotpot", "140 BPM", "中文", "Settings", "Combo", "Accuracy", "Ready"):
+        for expected in ("Rhythm Hotpot", "♪  Rhythm Hotpot", "140 BPM", "文", "A", "Settings", "Combo", "Accuracy", "Ready"):
             self.assertIn(expected, en_texts)
 
         stage._text.reset_mock()
@@ -481,7 +481,7 @@ class LauncherRhythmNotationTests(unittest.TestCase):
         stage._draw_stats_card()
         stage._draw_feedback()
         zh_texts = [call.args[1] for call in stage._text.call_args_list]
-        for expected in ("节奏火锅", "《节奏火锅》", "140 BPM", "EN", "设置", "连击", "正确率", "准备就绪"):
+        for expected in ("节奏火锅", "♪  《节奏火锅》", "140 BPM", "文", "A", "设置", "连击", "正确率", "准备就绪"):
             self.assertIn(expected, zh_texts)
         self.assertNotIn("MUSIC HOTPOT", zh_texts)
         self.assertNotIn("PLAYER A", zh_texts)

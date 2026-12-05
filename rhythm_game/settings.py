@@ -19,9 +19,13 @@ from .i18n import (
 )
 from .music_library import discover_music
 from .notation import parse_pattern, normalize_pattern, format_pattern
+from .ui_theme import (
+    TYPE_BODY, TYPE_CAPTION, TYPE_H1, TYPE_H3, TYPE_LABEL,
+    UI_FONTS, draw_lang_icon_button,
+)
 
 
-_INPUT_FONTS = ("PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Heiti SC", "Arial")
+_INPUT_FONTS = UI_FONTS
 
 
 def _clipboard_get():
@@ -601,10 +605,21 @@ class SettingsPage:
                     return
         self.focus = None
 
-    def _button(self, key, label, rect, action, primary=False, enabled=True):
-        self.window._card(rect, PANEL if enabled else BG, border=TEXT if primary and enabled else LINE)
-        self.window._text(("settings-button", key), label, rect[0] + 12, rect[1] + 11,
-                          17, TEXT if enabled else MUTED, max_width=rect[2] - 20)
+    def _button(self, key, label, rect, action, primary=False, enabled=True, align="center"):
+        self.window._card(rect, PANEL if enabled else BG, radius=8, border=TEXT if primary and enabled else LINE)
+        text_x = rect[0] + 14 if align == "left" else rect[0] + rect[2] / 2
+        self.window._text(
+            ("settings-button", key),
+            label,
+            text_x,
+            rect[1] + rect[3] / 2,
+            TYPE_BODY,
+            TEXT if enabled else MUTED,
+            anchor_x=align,
+            anchor_y="center",
+            bold=primary,
+            max_width=max(20, rect[2] - 20),
+        )
         self._buttons.append((rect, action, enabled))
 
     def _field(self, name, x, y, width=500, title_override=None):
@@ -612,52 +627,53 @@ class SettingsPage:
         lang = self._lang()
         title, unit = field_meta(name, lang=lang)
         step = FIELD_MAP[name][3]
-        w._text(("field-title", name), title_override or title, x, y, 18)
-        rect = (x, y + 29, width - 112, 42)
+        w._text(("field-title", name), title_override or title, x, y, TYPE_LABEL, bold=True)
+        rect = (x, y + 26, width - 112, 42)
         self._field_rects[name] = rect
-        w._card(rect, BG, border=PURPLE if self.focus == name else LINE)
-        self._draw_edit(name, x + 10, y + 39, 19, rect[2] - 20, placeholder="—")
+        w._card(rect, BG, radius=6, border=PURPLE if self.focus == name else LINE)
+        self._draw_edit(name, x + 12, y + 38, TYPE_BODY + 2, rect[2] - 24, placeholder="—")
         if step:
-            self._button((name, "minus"), "−", (x + width - 102, y + 29, 36, 42),
+            self._button((name, "minus"), "−", (x + width - 102, y + 26, 36, 42),
                          lambda: self._step(name, -1), enabled=not self.calibrating)
-            self._button((name, "plus"), "+", (x + width - 58, y + 29, 36, 42),
+            self._button((name, "plus"), "+", (x + width - 58, y + 26, 36, 42),
                          lambda: self._step(name, 1), enabled=not self.calibrating)
-        w._text(("field-unit", name), unit, x + width - 12, y + 42, 13, MUTED)
+        w._text(("field-unit", name), unit, x + width - 12, y + 47, TYPE_CAPTION, MUTED, anchor_y="center")
 
     def _draw_music(self):
         w = self.window
         lang = self._lang()
         count = self._draft_player_count()
         if count <= 1:
-            w._text("music-label", t("music_file", lang=lang), 48, 153, 18)
-            rect = (48, 184, 1012, 42)
+            w._text("music-label", t("music_file", lang=lang), 48, 152, TYPE_LABEL, bold=True)
+            rect = (48, 178, 1012, 42)
             self._field_rects["music_path"] = rect
-            w._card(rect, BG, border=PURPLE if self.focus == "music_path" else LINE)
-            self._draw_edit("music_path", 60, 195, 17, 986,
+            w._card(rect, BG, radius=6, border=PURPLE if self.focus == "music_path" else LINE)
+            self._draw_edit("music_path", 60, 190, TYPE_BODY + 1, 986,
                             placeholder=t("music_path_placeholder", lang=lang), key="music-path")
-            self._button("music-select", t("choose_music", lang=lang), (1080, 184, 152, 42), self.choose_music)
+            self._button("music-select", t("choose_music", lang=lang), (1080, 178, 152, 42), self.choose_music)
             w._text("music-hint", t("music_hint", lang=lang),
-                    48, 240, 15, MUTED, max_width=1184)
-            self._field("bpm", 48, 292, 532)
-            self._field("beats_per_bar", 654, 292, 532)
-            self._field("note_values", 48, 401, 1184)
-            w._text("rhythm-help", t("rhythm_help", lang=lang), 48, 486, 15, MUTED, max_width=1184)
-            w._text("rhythm-rest-help", t("rhythm_rest_help", lang=lang), 48, 510, 15, MUTED, max_width=1184)
-            self._field("beat_start_seconds", 48, 532, 532)
-            self._field("beat_offset_ms", 654, 532, 532)
-            self._button("triple-example", t("preset_3_4", lang=lang), (48, 626, 124, 40), lambda: self.use_pattern_example(3))
-            self._button("quadruple-example", t("preset_4_4", lang=lang), (188, 626, 124, 40), lambda: self.use_pattern_example(4))
-            self._button("hotpot-defaults", t("preset_hotpot_3p", lang=lang), (328, 626, 144, 40), self.use_hotpot_defaults)
-            w._text("pattern-cycle", t("pattern_cycle", lang=lang), 492, 638, 15, MUTED, max_width=740)
+                    48, 232, TYPE_CAPTION + 1, MUTED, max_width=1184)
+            self._field("bpm", 48, 284, 532)
+            self._field("beats_per_bar", 654, 284, 532)
+            self._field("note_values", 48, 392, 1184)
+            w._text("rhythm-help", t("rhythm_help", lang=lang), 48, 474, TYPE_CAPTION + 1, MUTED, max_width=1184)
+            w._text("rhythm-rest-help", t("rhythm_rest_help", lang=lang), 48, 498, TYPE_CAPTION + 1, MUTED, max_width=1184)
+            self._field("beat_start_seconds", 48, 530, 532)
+            self._field("beat_offset_ms", 654, 530, 532)
+            self._button("triple-example", t("preset_3_4", lang=lang), (48, 624, 124, 40), lambda: self.use_pattern_example(3))
+            self._button("quadruple-example", t("preset_4_4", lang=lang), (188, 624, 124, 40), lambda: self.use_pattern_example(4))
+            self._button("hotpot-defaults", t("preset_hotpot_3p", lang=lang), (328, 624, 144, 40), self.use_hotpot_defaults)
+            w._text("pattern-cycle", t("pattern_cycle", lang=lang), 492, 644, TYPE_CAPTION + 1, MUTED,
+                    anchor_y="center", max_width=740)
             return
 
-        w._text("music-label", t("music_file", lang=lang), 48, 146, 17)
-        rect = (48, 173, 1012, 38)
+        w._text("music-label", t("music_file", lang=lang), 48, 148, TYPE_LABEL, bold=True)
+        rect = (48, 172, 1012, 38)
         self._field_rects["music_path"] = rect
-        w._card(rect, BG, border=PURPLE if self.focus == "music_path" else LINE)
-        self._draw_edit("music_path", 60, 182, 16, 986,
+        w._card(rect, BG, radius=6, border=PURPLE if self.focus == "music_path" else LINE)
+        self._draw_edit("music_path", 60, 182, TYPE_BODY + 1, 986,
                         placeholder=t("music_path_placeholder", lang=lang), key="music-path")
-        self._button("music-select", t("choose_music", lang=lang), (1080, 173, 152, 38), self.choose_music)
+        self._button("music-select", t("choose_music", lang=lang), (1080, 172, 152, 38), self.choose_music)
         self._field("bpm", 48, 224, 532)
         self._field("beats_per_bar", 654, 224, 532)
         self._field("note_values", 48, 308, 1184, title_override=t("player_a_pattern", lang=lang))
@@ -668,14 +684,14 @@ class SettingsPage:
         else:
             timing_y, btn_y = 482, 574
             w._text("rhythm-help", t("rhythm_help_multi", lang=lang),
-                    48, 628, 14, MUTED, max_width=1184)
+                    48, 628, TYPE_CAPTION + 1, MUTED, max_width=1184)
         self._field("beat_start_seconds", 48, timing_y, 532)
         self._field("beat_offset_ms", 654, timing_y, 532)
         self._button("triple-example", t("preset_3_4", lang=lang), (48, btn_y, 124, 38), lambda: self.use_pattern_example(3))
         self._button("quadruple-example", t("preset_4_4", lang=lang), (188, btn_y, 124, 38), lambda: self.use_pattern_example(4))
         self._button("hotpot-defaults", t("preset_hotpot_3p", lang=lang), (328, btn_y, 144, 38), self.use_hotpot_defaults)
         w._text("pattern-cycle", t("pattern_cycle_multi", lang=lang),
-                492, btn_y + 10, 14, MUTED, max_width=740)
+                492, btn_y + 19, TYPE_CAPTION + 1, MUTED, anchor_y="center", max_width=740)
 
     def use_hotpot_defaults(self):
         self.values["player_count"] = "3"
@@ -798,22 +814,27 @@ class SettingsPage:
                 label = str(path.relative_to(self.app.config_path.resolve().parent))
             except ValueError:
                 label = str(path)
-            self._button(("song", index), label, (52, 207 + index * 55, 1174, 44), lambda p=path: self.select_music(p))
+            self._button(("song", index), label, (52, 207 + index * 55, 1174, 44),
+                         lambda p=path: self.select_music(p), align="left")
         if not self.music_choices:
-            w._text("chooser-empty", t("chooser_empty", lang=lang), 52, 240, 18, MUTED, max_width=1160)
+            w._text("chooser-empty", t("chooser_empty", lang=lang), 52, 240, TYPE_BODY + 2, MUTED, max_width=1160)
         self._button("previous", t("prev_page", lang=lang), (52, 622, 104, 42),
                      lambda: setattr(self, "music_page", self.music_page - 1), enabled=self.music_page > 0)
         self._button("next", t("next_page", lang=lang), (172, 622, 104, 42),
                      lambda: setattr(self, "music_page", self.music_page + 1), enabled=start + 7 < len(self.music_choices))
-        w._text("chooser-page", f"{self.music_page + 1} / {max(1, (len(self.music_choices) + 6) // 7)}", 300, 635, 16, MUTED)
+        w._text("chooser-page", f"{self.music_page + 1} / {max(1, (len(self.music_choices) + 6) // 7)}",
+                300, 643, TYPE_BODY, MUTED, anchor_y="center")
 
     def draw(self):
         w = self.window
         lang = self._lang()
         self._buttons.clear()
         self._field_rects.clear()
-        w._text("settings-title", t("settings_title", lang=lang), 48, 26, 26)
-        self._button("lang", t("lang_setting_btn", lang=lang), (886, 24, 168, 42), toggle_language)
+        w._text("settings-title", t("settings_title", lang=lang), 48, 45,
+                TYPE_H1, anchor_y="center", bold=True)
+        lang_rect = (1000, 24, 56, 42)
+        draw_lang_icon_button(w, lang_rect, lang, dark=False, key_prefix="settings-lang")
+        self._buttons.append((lang_rect, toggle_language, not self.calibrating))
         self._button("return", t("cancel_return", lang=lang), (1072, 24, 160, 42), w.close_settings, enabled=not self.calibrating)
         for index, (tab, title) in enumerate((
             ("music", t("tab_music", lang=lang)),
@@ -826,7 +847,7 @@ class SettingsPage:
         {"music": self._draw_music, "game": self._draw_game, "calibration": self._draw_calibration, "audio": self._draw_audio}[self.tab]()
         wrap_w = 96 if lang == "en" else 68
         for index, line in enumerate(textwrap.wrap(self.status, width=wrap_w)[:2]):
-            w._text(("settings-status", index), line, 48, 686 + index * 22, 15, self.status_color, max_width=1184)
+            w._text(("settings-status", index), line, 48, 686 + index * 22, TYPE_BODY, self.status_color, max_width=1184)
         self._button("save", t("save_return", lang=lang), (48, 744, 176, 42), self.save, primary=True, enabled=not self.calibrating)
         if self.choosing_music:
             self._draw_music_chooser()

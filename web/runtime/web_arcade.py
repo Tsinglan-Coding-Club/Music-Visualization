@@ -197,7 +197,7 @@ def _scale_y() -> float:
     return scale_y
 
 
-def _css_font(font_size_pt: float, font_name) -> str:
+def _css_font(font_size_pt: float, font_name, bold: bool = False) -> str:
     names: list[str] = []
     if isinstance(font_name, str):
         raw = [font_name]
@@ -209,15 +209,19 @@ def _css_font(font_size_pt: float, font_name) -> str:
         name = str(item).strip()
         if name and name not in names:
             names.append(name)
-    for fallback in ("Noto Music", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Heiti SC", "sans-serif"):
+    for fallback in (
+        "PingFang SC", "SF Pro Text", "Inter", "Microsoft YaHei",
+        "Noto Sans CJK SC", "Helvetica Neue", "Arial", "Noto Music", "sans-serif",
+    ):
         if fallback not in names:
             names.append(fallback)
     quoted = ", ".join(
         n if n in ("sans-serif", "serif", "monospace") else f'"{n}"'
         for n in names
     )
+    weight = "600" if bold else "400"
     px = max(1.0, float(font_size_pt) * (4.0 / 3.0))
-    return f"{px:.2f}px {quoted}"
+    return f"{weight} {px:.2f}px {quoted}"
 
 
 class Camera2D:
@@ -358,7 +362,7 @@ class Text:
     def content_width(self) -> float:
         if not self.text:
             return 0.0
-        font_css = _css_font(self.font_size, self.font_name)
+        font_css = _css_font(self.font_size, self.font_name, bool(self.bold))
         key_pair = (self.text, font_css)
         cached = _measure_cache.get(key_pair)
         if cached is None:
@@ -372,7 +376,7 @@ class Text:
         if not self.text:
             return
         r, g, b, a = _rgba(self.color)
-        font_css = _css_font(self.font_size, self.font_name)
+        font_css = _css_font(self.font_size, self.font_name, bool(self.bold))
         align = self.anchor_x if self.anchor_x in ("left", "center", "right") else "left"
         baseline = {
             "top": "top",

@@ -23,6 +23,7 @@ from .launcher_ui import (
     LauncherStage, RowSpec,
 )
 from .presentation import preparation_indicator
+from .ui_theme import draw_lang_icon_button
 
 SEAM = (100, 58, 53)
 PAPER = (41, 22, 27)
@@ -121,24 +122,27 @@ class Stage32x10(LauncherStage):
         self._polygon(((98, 42), (112, 34), (115, 39), (101, 47)), GOLD)
         self._polygon(((112, 34), (144, 17), (153, 35), (121, 51)), CREAM)
         self._line(120, 49, 152, 33, GOLD, 2.5)
-        self._text("stage-title", t("title", lang=lang), 168, 20, 52, CREAM)
+        self._text("stage-title", t("title", lang=lang), 168, 50, 48, CREAM,
+                   anchor_y="center", bold=True)
         config = self.w.controller.config
         track_title = track_display_title(music_display_title(config), lang=lang)
-        self._text("stage-track", track_title, self.launch_x, 34, 30, CREAM_2,
-                   max_width=860)
-        bpm_right = self.belt_right if self.audience_view else 2130
-        self._text("stage-bpm", f"{config.bpm:g} BPM", bpm_right, 36, 30, GOLD, anchor_x="right")
+        self._text("stage-track", f"♪  {track_title}", self.launch_x, 50, 28, CREAM_2,
+                   anchor_y="center", max_width=860)
+        bpm_right = self.belt_right if self.audience_view else 2176
+        self._text("stage-bpm", f"{config.bpm:g} BPM", bpm_right, 50, 28, GOLD,
+                   anchor_x="right", anchor_y="center", bold=True)
         if not self.audience_view:
             lang_btn = getattr(self.w, "_lang_button", None)
             if lang_btn is not None:
-                self._button(lang_btn, t("lang_toggle", lang=lang), "lang")
+                draw_lang_icon_button(self, lang_btn, lang, dark=True, scale=1.35, key_prefix="stage-lang")
             self._button(self.w._settings_button, t("settings", lang=lang), "settings")
 
     def _button(self, rect, label, key, primary=False):
         left, top, width, height = rect
         self._pill(rect, CORAL if primary else PAPER, CORAL if primary else SEAM, radius=14)
-        self._text(("stage-button", key), label, left + width / 2, top + (height - 32) / 2,
-                   24, NIGHT if primary else CREAM_2, anchor_x="center")
+        self._text(("stage-button", key), label, left + width / 2, top + height / 2,
+                   24, NIGHT if primary else CREAM_2,
+                   anchor_x="center", anchor_y="center", bold=True)
 
     # ---------- 记分 ----------
 
@@ -147,15 +151,15 @@ class Stage32x10(LauncherStage):
         session = self.w.controller.session
         indicator = preparation_indicator(session, self._position)
         if indicator:
-            self._text("stage-count-label", t("get_ready", lang=lang), 80, 150, 30, CREAM_2)
-            self._text("stage-count", indicator.remaining, 76, 188, 96, GOLD)
+            self._text("stage-count-label", t("get_ready", lang=lang), 80, 150, 30, CREAM_2, bold=True)
+            self._text("stage-count", indicator.remaining, 76, 188, 96, GOLD, bold=True)
             self._line(80, 335, 414, 335, SEAM, 2)
             self._text("stage-prep-action", t("clap_every_beat", lang=lang), 80, 365, 32, CREAM,
-                       max_width=340)
+                       bold=True, max_width=340)
             return
-        self._text("stage-combo-label", t("combo", lang=lang), 80, 150, 30, CREAM_2)
+        self._text("stage-combo-label", t("combo", lang=lang), 80, 150, 30, CREAM_2, bold=True)
         pop = 1 + .12 * math.exp(-(self._now - self._combo_pop) * 10) if self._combo_pop else 1
-        self._text("stage-combo", f"×{self._combo}", 76, 188, 96 * pop, GOLD, max_width=352)
+        self._text("stage-combo", f"×{self._combo}", 76, 188, 96 * pop, GOLD, bold=True, max_width=352)
         self._line(80, 335, 414, 335, SEAM, 2)
         accuracy = f"{session.accuracy:.0%}" if session.accuracy is not None else "—"
         rows = (((t("accuracy", lang=lang), accuracy),) if self.audience_view else (
@@ -277,7 +281,7 @@ class Stage32x10(LauncherStage):
         label = box.bar_label
         if label is not None and left > LANE_LEFT:
             self._text(("lane-bar", box.beat), label, left + 14, LANE_TOP + 10, 22, ink(MUTED))
-        if any(source == "prep" for _, source in box.notes):
+        if any(source == "prep" for _, source in box.notes) and left >= LANE_LEFT:
             self.w._circle(left + 20, LANE_TOP + 20, 6, ink(JADE))
         visible = lambda x: clipped_left + 4 <= x <= clipped_right - 24
         self._draw_durations(session, box, belt_pos, chart, clipped_left, clipped_right, ink, note)
@@ -448,7 +452,7 @@ class Stage32x10(LauncherStage):
         if self.audience_view:
             detail = ""
         self._text("stage-feedback", title, self.pot_x, 140, size, color,
-                   anchor_x="center", max_width=400)
+                   anchor_x="center", bold=True, max_width=400)
         if detail:
             self._text("stage-detail", detail, self.pot_x, 208, 22, MUTED,
                        anchor_x="center", max_width=400)
@@ -525,7 +529,7 @@ class Stage32x10(LauncherStage):
         # 仅覆盖锅、谱面与传送带，成绩、设置与恢复按钮在终态仍可见。
         self._rect((482, HEADER_Y + 2, 2078, 542), (16, 8, 13, 212))
         center = (482 + self.belt_right) / 2
-        self._text("stage-overlay", title, center, 271, 78, color, anchor_x="center")
+        self._text("stage-overlay", title, center, 271, 78, color, anchor_x="center", bold=True)
         if detail:
             self._text("stage-overlay-detail", detail, center, 395, 34, CREAM,
                        anchor_x="center", max_width=1880)

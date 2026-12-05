@@ -60,6 +60,7 @@ const WEB_I18N = {
     trackLabel: "Track",
     uploadBtn: "Upload Audio",
     fullscreenBtn: "Fullscreen",
+    langToggleTitle: "Switch language (EN / 中文)",
     initFail: "Initialization Failed",
     loadAssetsMain: "Loading assets and track catalog…",
     loadAssetsSub: "Loading hotpot sprites, music font & default track",
@@ -104,6 +105,7 @@ const WEB_I18N = {
     trackLabel: "曲目",
     uploadBtn: "上传音频",
     fullscreenBtn: "全屏",
+    langToggleTitle: "切换语言（中文 / EN）",
     initFail: "初始化失败",
     loadAssetsMain: "正在加载素材与曲目清单…",
     loadAssetsSub: "读取火锅贴图、音乐字体与默认音轨",
@@ -186,8 +188,7 @@ class WebAppController {
     this.btnAudience = document.getElementById("toggle-audience");
     this.btnFullscreen = document.getElementById("btn-fullscreen");
     this.btnUpload = document.getElementById("btn-upload");
-    this.btnLangEn = document.getElementById("lang-en");
-    this.btnLangZh = document.getElementById("lang-zh");
+    this.btnLang = document.getElementById("btn-lang");
     this.playerBtns = [
       document.getElementById("players-1"),
       document.getElementById("players-2"),
@@ -254,8 +255,12 @@ class WebAppController {
     if (this.trackLabel) this.trackLabel.textContent = this._wt("trackLabel");
     if (this.btnUpload) this.btnUpload.textContent = this._wt("uploadBtn");
     if (this.btnFullscreen) this.btnFullscreen.textContent = this._wt("fullscreenBtn");
-    if (this.btnLangEn) this.btnLangEn.classList.toggle("active", this.lang === "en");
-    if (this.btnLangZh) this.btnLangZh.classList.toggle("active", this.lang === "zh");
+    if (this.btnLang) {
+      this.btnLang.dataset.lang = this.lang;
+      const tip = this._wt("langToggleTitle");
+      this.btnLang.title = tip;
+      this.btnLang.setAttribute("aria-label", tip);
+    }
     if (this.clapBtns[0]) this.clapBtns[0].textContent = this._wt("clapA");
     if (this.clapBtns[1]) this.clapBtns[1].textContent = this._wt("clapB");
     if (this.clapBtns[2]) this.clapBtns[2].textContent = this._wt("clapC");
@@ -440,13 +445,9 @@ create_host("/app", __web_manifest_json, __web_default_track_json, __web_canvas_
       this._updateToolbar(status);
     });
 
-    this.btnLangEn?.addEventListener("click", () => {
-      this.btnLangEn.blur();
-      this._setLanguage("en");
-    });
-    this.btnLangZh?.addEventListener("click", () => {
-      this.btnLangZh.blur();
-      this._setLanguage("zh");
+    this.btnLang?.addEventListener("click", () => {
+      this.btnLang.blur();
+      this._setLanguage(this.lang === "en" ? "zh" : "en");
     });
 
     this.trackSelect.addEventListener("change", async () => {

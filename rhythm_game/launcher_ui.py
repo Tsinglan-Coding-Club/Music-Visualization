@@ -33,6 +33,12 @@ from .hotpot_ui import (
     MINT, MUTED, NIGHT, NIGHT_2, NIGHT_3, PINK, PLUM, HotpotStage, Ring, dim, max_bar, mix,
 )
 from .presentation import preparation_indicator
+from .ui_theme import (
+    DESKTOP_FOOTER_CENTER_Y, DESKTOP_FOOTER_Y, DESKTOP_HEADER_CENTER_Y,
+    DESKTOP_HEADER_H, DESKTOP_MARGIN_X, DESKTOP_RIGHT_X,
+    TYPE_BODY, TYPE_CAPTION, TYPE_H1, TYPE_H2, TYPE_H3, TYPE_KPI, TYPE_LABEL,
+    draw_lang_icon_button,
+)
 
 # 布局（设计坐标，y 向下）
 POT_CX, POT_CY = 300, 460
@@ -177,8 +183,7 @@ MULTI_BOX_FILL = (54, 29, 33)
 MULTI_BOX_FILL_HI = (72, 38, 38)
 MULTI_SEAM = (100, 58, 53)
 DESKTOP_PAPER = (41, 22, 27)
-DESKTOP_HEADER_Y = 82
-DESKTOP_FOOTER_Y = 704
+DESKTOP_HEADER_Y = DESKTOP_HEADER_H
 MULTI_LABELS_ZH = {
     "PERFECT!": "完美", "HIT!": "命中", "MISS": "漏拍", "EARLY": "早了", "LATE": "晚了",
     "DUPLICATE": "多拍了", "PREP HIT!": "预备 ✓", "PREP": "预备", "PREP AGAIN": "多拍了",
@@ -226,20 +231,20 @@ class LauncherStage(NotationPainter, HotpotStage):
     def _active_pot_center(self):
         app = self.w.controller
         if self._is_multiplayer(app):
-            return 188.0, 534.0
+            return 204.0, 532.0
         return float(self.pot_x), float(self.pot_y)
 
     def _active_pot_scale(self):
         app = self.w.controller
         if self._is_multiplayer(app):
-            return 0.72
+            return 0.70
         return float(self.pot_scale)
 
     def _active_lane_bounds(self):
         app = self.w.controller
         if self._is_multiplayer(app):
-            return 462.0, 532.0, 1256.0
-        return 462.0, float(self.launch_x), float(self.belt_right)
+            return 468.0, 540.0, 1256.0
+        return 468.0, float(self.launch_x), float(self.belt_right)
 
     def _single_desktop_row(self):
         return RowSpec(
@@ -262,28 +267,28 @@ class LauncherStage(NotationPainter, HotpotStage):
         if count <= 2:
             rows = []
             for idx in range(count):
-                row_top = 128.0 + idx * 276.0
-                box_h = 132.0
-                belt_top = row_top + 140.0
-                belt_h = 84.0
+                row_top = 136.0 + idx * 264.0
+                box_h = 128.0
+                belt_top = row_top + 136.0
+                belt_h = 80.0
                 rows.append(RowSpec(
                     index=idx, row_top=row_top, box_top=row_top, box_h=box_h,
-                    head_y=row_top + 94.0, rest_y=row_top + 62.0, duration_y=row_top + 118.0,
+                    head_y=row_top + 90.0, rest_y=row_top + 60.0, duration_y=row_top + 114.0,
                     belt_top=belt_top, belt_h=belt_h, belt_item_y=belt_top + belt_h / 2,
-                    notation_scale=0.66, rest_size=60.0, food_scale=1.10,
+                    notation_scale=0.66, rest_size=60.0, food_scale=1.08,
                 ))
             return tuple(rows)
         rows = []
         for idx in range(count):
-            row_top = 122.0 + idx * 180.0
-            box_h = 96.0
-            belt_top = row_top + 102.0
-            belt_h = 60.0
+            row_top = 132.0 + idx * 176.0
+            box_h = 92.0
+            belt_top = row_top + 98.0
+            belt_h = 56.0
             rows.append(RowSpec(
                 index=idx, row_top=row_top, box_top=row_top, box_h=box_h,
-                head_y=row_top + 70.0, rest_y=row_top + 46.0, duration_y=row_top + 86.0,
+                head_y=row_top + 68.0, rest_y=row_top + 45.0, duration_y=row_top + 82.0,
                 belt_top=belt_top, belt_h=belt_h, belt_item_y=belt_top + belt_h / 2,
-                notation_scale=0.50, rest_size=46.0, food_scale=0.90,
+                notation_scale=0.50, rest_size=46.0, food_scale=0.88,
             ))
         return tuple(rows)
 
@@ -1037,7 +1042,7 @@ class LauncherStage(NotationPainter, HotpotStage):
         return max(0.0, min(1.0, (self._position - start) / (end - start)))
 
     def _draw_background(self):
-        """统一暖夜页眉页脚与暖纸内容区，锅后方铺设平滑暖光。"""
+        """统一暖夜页眉页脚与暖纸内容区，对齐全幅 8px 网格。"""
         self._rect((0, 0, 1280, 800), NIGHT)
         self._rect((0, DESKTOP_HEADER_Y, 1280, DESKTOP_FOOTER_Y - DESKTOP_HEADER_Y), DESKTOP_PAPER)
         pot_x, pot_y = self._active_pot_center()
@@ -1049,35 +1054,42 @@ class LauncherStage(NotationPainter, HotpotStage):
             if DESKTOP_HEADER_Y + 10 < ey < DESKTOP_FOOTER_Y - 10:
                 self.w._circle(ex, ey, size * .75, (*color, 70))
         for y in (DESKTOP_HEADER_Y, DESKTOP_FOOTER_Y):
-            self._line(40, y, 1240, y, MULTI_SEAM, 2)
+            self._line(0, y, 1280, y, MULTI_SEAM, 1.5)
         progress = self._desktop_round_progress()
         if progress > 0:
-            self.w._rounded_fill((40, DESKTOP_HEADER_Y - 2, 1200 * progress, 4), GOLD, 2)
+            self.w._rounded_fill((0, DESKTOP_HEADER_Y - 2, 1280 * progress, 3), GOLD, 1.5)
 
     def _desktop_button(self, rect, label, key, primary=False):
         left, top, width, height = rect
         self._pill(rect, CORAL if primary else DESKTOP_PAPER,
                    CORAL if primary else MULTI_SEAM, radius=12)
-        self._text(("ln-btn", key), label, left + width / 2, top + (height - 20) / 2,
-                   17, NIGHT if primary else CREAM_2, anchor_x="center")
+        self._text(("ln-btn", key), label, left + width / 2, top + height / 2,
+                   TYPE_BODY, NIGHT if primary else CREAM_2,
+                   anchor_x="center", anchor_y="center", bold=True,
+                   max_width=max(24, width - 16))
 
     def _draw_header(self):
         lang = resolve_language(getattr(self, "w", None))
-        # 左侧锅与菜刀标志 + 双语标题
-        self._ellipse(62, 52, 42, 15, CORAL)
-        self._rect((41, 44, 42, 8), CORAL)
-        self._line(44, 40, 81, 40, CREAM, 2.2)
-        self._polygon(((54, 32), (64, 27), (66, 31), (56, 36)), GOLD)
-        self._polygon(((64, 27), (87, 15), (93, 27), (70, 39)), CREAM)
-        self._line(70, 37, 92, 26, GOLD, 2.0)
-        self._text("ln-title", t("title", lang=lang), 104, 22, 34, CREAM)
+        cy = DESKTOP_HEADER_CENTER_Y
+        # 左侧锅与菜刀标志（基准左边距 x=40，垂直居中于 cy=48）
+        self._ellipse(60, cy + 8, 40, 14, CORAL)
+        self._rect((40, cy, 40, 8), CORAL)
+        self._line(43, cy - 4, 78, cy - 4, CREAM, 2.2)
+        self._polygon(((52, cy - 11), (62, cy - 16), (64, cy - 12), (54, cy - 7)), GOLD)
+        self._polygon(((62, cy - 16), (84, cy - 27), (90, cy - 15), (68, cy - 4)), CREAM)
+        self._line(68, cy - 6, 89, cy - 16, GOLD, 2.0)
+
+        self._text("ln-title", t("title", lang=lang), 96, cy, TYPE_H1, CREAM,
+                   anchor_y="center", bold=True)
         config = self.w.controller.config
         track_title = track_display_title(music_display_title(config), lang=lang)
-        self._text("ln-track", track_title, 500, 29, 22, CREAM_2, max_width=380)
-        self._text("ln-bpm", f"{config.bpm:g} BPM", 1016, 31, 20, GOLD, anchor_x="right")
+        self._text("ln-track", f"♪  {track_title}", 540, cy, TYPE_H3, CREAM_2,
+                   anchor_y="center", max_width=360)
+        self._text("ln-bpm", f"{config.bpm:g} BPM", 1040, cy, TYPE_H3, GOLD,
+                   anchor_x="right", anchor_y="center", bold=True)
         lang_btn = getattr(self.w, "_lang_button", None)
         if lang_btn is not None:
-            self._desktop_button(lang_btn, t("lang_toggle", lang=lang), "lang")
+            draw_lang_icon_button(self, lang_btn, lang, dark=True)
         self._desktop_button(self.w._settings_button, t("settings", lang=lang), "settings")
 
     def _draw_pot_at(self, cx, cy, k, *, details=False):
@@ -1231,7 +1243,7 @@ class LauncherStage(NotationPainter, HotpotStage):
                 if label is not None and left > lane_left:
                     self._text(("lane-bar", key_prefix, box.beat), label, left + 8,
                                row.box_top + 4, max(14, round(22 * row.notation_scale)), ink(MUTED))
-            if any(source == "prep" for _, source in box.notes):
+            if any(source == "prep" for _, source in box.notes) and left >= lane_left:
                 self.w._circle(left + 13, row.box_top + 13, 4.5, ink(JADE))
 
             visible = lambda x: clipped_left + 3 <= x <= clipped_right - 14
@@ -1374,9 +1386,10 @@ class LauncherStage(NotationPainter, HotpotStage):
     def _draw_multi_desktop_waiting(self, app, slots, lang):
         keys = " / ".join(PLAYER_KEY_HINTS[:len(slots)])
         playing = app.desired_playing
-        self._multi_frame((462, 128, 794, 520), MULTI_BOX_FILL,
+        box_left, box_top, box_w, box_h = 468, 136, 788, 520
+        self._multi_frame((box_left, box_top, box_w, box_h), MULTI_BOX_FILL,
                           GOLD if playing else MULTI_SEAM, 2.5 if playing else 2.0, radius=18)
-        cx = 462 + 794 / 2
+        cx = box_left + box_w / 2
         chip_w, gap = 166, 22
         total_w = len(slots) * chip_w + max(0, len(slots) - 1) * gap
         x0 = cx - total_w / 2
@@ -1385,9 +1398,10 @@ class LauncherStage(NotationPainter, HotpotStage):
             pname = player_display_name(slot.name, slot.index, lang=lang)
             key_hint = PLAYER_KEY_HINTS[slot.index % len(PLAYER_KEY_HINTS)]
             rx = x0 + idx * (chip_w + gap)
-            self._pill((rx, 212, chip_w, 40), mix(DESKTOP_PAPER, accent, .24), accent, radius=12)
-            self._text(("mp-wait-chip", idx), f"{pname} [{key_hint}]", rx + chip_w / 2, 222,
-                       15, CREAM, anchor_x="center", max_width=chip_w - 16)
+            self._pill((rx, 260, chip_w, 40), mix(DESKTOP_PAPER, accent, .24), accent, radius=12)
+            self._text(("mp-wait-chip", idx), f"{pname} [{key_hint}]", rx + chip_w / 2, 280,
+                       TYPE_LABEL, CREAM, anchor_x="center", anchor_y="center", bold=True,
+                       max_width=chip_w - 16)
         rejection = next((s.session.start_rejection for s in slots if s.session.start_rejection), None)
         if not playing:
             headline = t("enter_to_play", lang=lang)
@@ -1398,11 +1412,12 @@ class LauncherStage(NotationPainter, HotpotStage):
             subline = (translate_start_rejection(rejection, app.feedback[1], lang=lang)
                        if rejection else t("clap_hint_multi", lang=lang))
             hcolor = GOLD
-        self._text("mp-wait-title", headline, cx, 304, 28, hcolor, anchor_x="center", max_width=720)
-        self._text("mp-wait-sub", subline, cx, 358, 16, CREAM_2 if playing else MUTED,
-                   anchor_x="center", max_width=720)
-        self._text("mp-wait-keys", t("keys_multi_card", lang=lang, keys=keys), cx, 424,
-                   15, GOLD, anchor_x="center", max_width=720)
+        self._text("mp-wait-title", headline, cx, 352, TYPE_H2, hcolor,
+                   anchor_x="center", anchor_y="center", bold=True, max_width=720)
+        self._text("mp-wait-sub", subline, cx, 396, TYPE_BODY, CREAM_2 if playing else MUTED,
+                   anchor_x="center", anchor_y="center", max_width=720)
+        self._text("mp-wait-keys", t("keys_multi_card", lang=lang, keys=keys), cx, 456,
+                   TYPE_LABEL, GOLD, anchor_x="center", anchor_y="center", bold=True, max_width=720)
 
     def _draw_multi_desktop(self):
         lang = resolve_language(getattr(self, "w", None))
@@ -1413,11 +1428,11 @@ class LauncherStage(NotationPainter, HotpotStage):
         self._draw_background()
         self._draw_header()
 
-        # 左侧成绩卡（纵排）+ 左下共享火锅
-        card_x, card_w = 24, 328
+        # 左侧成绩卡（纵排对齐 x=40）+ 左下共享火锅
+        card_x, card_w = DESKTOP_MARGIN_X, 328
         card_h = 72 if len(slots) == 3 else 104
-        card_y0 = 96 if len(slots) == 3 else 98
-        card_gap = 7 if len(slots) == 3 else 12
+        card_y0 = 116 if len(slots) == 3 else 120
+        card_gap = 8 if len(slots) == 3 else 12
         for slot, vis in zip(slots, visuals):
             accent = PLAYER_COLORS[slot.index % len(PLAYER_COLORS)]
             cy = card_y0 + slot.index * (card_h + card_gap)
@@ -1426,27 +1441,30 @@ class LauncherStage(NotationPainter, HotpotStage):
             self.w._rounded_fill((card_x + 2, cy + 8, 6, card_h - 16), accent, 3)
             key_hint = PLAYER_KEY_HINTS[slot.index % len(PLAYER_KEY_HINTS)]
             pname = player_display_name(slot.name, slot.index, lang=lang)
+            top_row_y = cy + 22
+            bot_row_y = cy + card_h - 18
             self._text(("mp-card-name", slot.index), f"{pname}  [{key_hint}]",
-                       card_x + 16, cy + 10, 14, CREAM, max_width=card_w - 110)
+                       card_x + 18, top_row_y, TYPE_LABEL, CREAM,
+                       anchor_y="center", bold=True, max_width=card_w - 114)
             if slot.session.failed:
-                self._text(("mp-card-combo", slot.index), t("out", lang=lang), card_x + card_w - 14, cy + 9,
-                           15, CORAL, anchor_x="right")
+                self._text(("mp-card-combo", slot.index), t("out", lang=lang), card_x + card_w - 16, top_row_y,
+                           TYPE_LABEL, CORAL, anchor_x="right", anchor_y="center", bold=True)
             elif slot.session.finished:
-                self._text(("mp-card-combo", slot.index), t("done", lang=lang), card_x + card_w - 14, cy + 9,
-                           15, MINT, anchor_x="right")
+                self._text(("mp-card-combo", slot.index), t("done", lang=lang), card_x + card_w - 16, top_row_y,
+                           TYPE_LABEL, MINT, anchor_x="right", anchor_y="center", bold=True)
             else:
                 pop = 1 + .16 * math.exp(-(self._now - vis.combo_pop) * 10) if vis.combo_pop else 1
                 self._text(("mp-card-combo", slot.index), f"×{vis.combo}",
-                           card_x + card_w - 14, cy + 7, 20 * pop, GOLD if vis.combo else MUTED,
-                           anchor_x="right")
+                           card_x + card_w - 16, top_row_y, round(TYPE_H3 * pop),
+                           GOLD if vis.combo else MUTED, anchor_x="right", anchor_y="center", bold=True)
             acc = f"{slot.session.accuracy:.0%}" if slot.session.accuracy is not None else "—"
-            stat_y = cy + card_h - 28
             self._text(("mp-card-hme", slot.index),
                        t("desktop_hme", lang=lang, hits=slot.session.hits,
                          misses=slot.session.misses, mistakes=slot.session.mistakes),
-                       card_x + 16, stat_y, 11, MUTED, max_width=card_w - 92)
-            self._text(("mp-card-acc", slot.index), acc, card_x + card_w - 14, stat_y - 3,
-                       15, GOLD, anchor_x="right")
+                       card_x + 18, bot_row_y, TYPE_CAPTION, MUTED,
+                       anchor_y="center", max_width=card_w - 92)
+            self._text(("mp-card-acc", slot.index), acc, card_x + card_w - 16, bot_row_y,
+                       TYPE_LABEL, GOLD, anchor_x="right", anchor_y="center", bold=True)
 
         pot_x, pot_y = self._active_pot_center()
         self._draw_pot_at(pot_x, pot_y, self._active_pot_scale(), details=True)
@@ -1461,7 +1479,7 @@ class LauncherStage(NotationPainter, HotpotStage):
             phase_text = t("prep_count", lang=lang, remaining=indicator.remaining)
             for idx, light in enumerate(indicator.lights):
                 lcolor = JADE if light in ("hit", "current_hit") else GOLD if light == "current" else NIGHT_3
-                self.w._circle(700 + idx * 24, 96, 6, lcolor)
+                self.w._circle(600 + idx * 24, 114, 6, lcolor)
         elif phase == "playing":
             bar = self._top[0].bar if self._top else 1
             phase_text = t("bar_n", lang=lang, bar=bar)
@@ -1472,18 +1490,15 @@ class LauncherStage(NotationPainter, HotpotStage):
                 "completed": t("phase_complete", lang=lang),
                 "failed": t("round_over", lang=lang),
             }.get(phase, "")
-        self._text("mp-phase", phase_text, launch_x if started else 462, 86, 15, CREAM_2)
+        self._text("mp-phase", phase_text, 468, 114,
+                   TYPE_LABEL, CREAM_2, anchor_y="center", bold=True)
 
         source = app.clap_input
-        if source is None:
-            keys = " / ".join(PLAYER_KEY_HINTS[:len(slots)])
-            in_status, in_color = t("keys_multi", lang=lang, keys=keys), MUTED
-        else:
+        if source is not None:
             st_key, c_tok = joycon_status(source, lang=lang, show_players=True)
-            in_status = st_key
             in_color = {"JADE": JADE, "GOLD": GOLD, "CORAL": CORAL}.get(c_tok, MUTED)
-        self._text("mp-input-status", in_status, belt_right, 86, 12, in_color,
-                   anchor_x="right", max_width=460)
+            self._text("mp-input-status", st_key, belt_right, 114, TYPE_CAPTION, in_color,
+                       anchor_x="right", anchor_y="center", max_width=460)
 
         if not started:
             self._draw_multi_desktop_waiting(app, slots, lang)
@@ -1494,24 +1509,29 @@ class LauncherStage(NotationPainter, HotpotStage):
                 self._draw_compact_beat_lane(app, slot, vis, row, self._position, accent,
                                              paper_bg=DESKTOP_PAPER)
                 badge_mid = row.row_top + (row.belt_top + row.belt_h - row.row_top) / 2
-                self._pill((368, badge_mid - 32, 86, 26), mix(DESKTOP_PAPER, accent, .22), accent, radius=10)
+                self._pill((378, badge_mid - 26, 82, 26), mix(DESKTOP_PAPER, accent, .22), accent, radius=10)
                 self._text(("mp-row-tag", slot.index), player_short_tag(slot.index, lang=lang),
-                           411, badge_mid - 26, 13, CREAM, anchor_x="center", max_width=78)
+                           419, badge_mid - 13, TYPE_CAPTION, CREAM,
+                           anchor_x="center", anchor_y="center", bold=True, max_width=74)
                 if vis.event_text and self._now - vis.event_time < 0.9:
                     fb_title = stage_label(vis.event_text, lang=lang, failed_as_out=True)
                     age = self._now - vis.event_time
                     pop = 1 + .15 * math.exp(-age * 9)
-                    self._text(("mp-row-fb", slot.index), fb_title, 411, badge_mid + 2,
-                               16 * pop, vis.event_color, anchor_x="center", max_width=84)
+                    self._text(("mp-row-fb", slot.index), fb_title, 419, badge_mid + 14,
+                               round(TYPE_BODY * pop), vis.event_color,
+                               anchor_x="center", anchor_y="center", bold=True, max_width=84)
                     if vis.event_detail:
                         fb_detail = stage_detail(vis.event_detail, lang=lang)
                         if fb_detail:
-                            self._text(("mp-row-detail", slot.index), fb_detail, 411, badge_mid + 24,
-                                       10, MUTED, anchor_x="center", max_width=84)
+                            self._text(("mp-row-detail", slot.index), fb_detail, 419, badge_mid + 34,
+                                       TYPE_CAPTION, MUTED, anchor_x="center", anchor_y="center",
+                                       max_width=84)
 
             self._draw_multi_judgment_line(rows)
-            self._text("mp-lane-hint", t("lane_hint", lang=lang), launch_x, 668, 13, GOLD)
-            self._text("mp-rest-hint", t("rest_hint", lang=lang), belt_right, 670, 11, MUTED, anchor_x="right")
+            self._text("mp-lane-hint", t("lane_hint", lang=lang), launch_x, 676,
+                       TYPE_LABEL, GOLD, anchor_y="center", bold=True)
+            self._text("mp-rest-hint", t("rest_hint", lang=lang), belt_right, 676,
+                       TYPE_CAPTION, MUTED, anchor_x="right", anchor_y="center")
         self._draw_flying()
         self._draw_footer()
         self._draw_effects()
@@ -1523,8 +1543,10 @@ class LauncherStage(NotationPainter, HotpotStage):
         app = self.w.controller
         if app.paused:
             self._rect((0, DESKTOP_HEADER_Y, 1280, DESKTOP_FOOTER_Y - DESKTOP_HEADER_Y), (16, 8, 13, 212))
-            self._text("ln-pause-title", t("paused", lang=lang), 640, 322, 46, GOLD, anchor_x="center")
-            self._text("ln-pause-sub", t("pause_hint", lang=lang), 640, 386, 18, CREAM, anchor_x="center")
+            self._text("ln-pause-title", t("paused", lang=lang), 640, 354,
+                       TYPE_KPI, GOLD, anchor_x="center", anchor_y="center", bold=True)
+            self._text("ln-pause-sub", t("pause_hint", lang=lang), 640, 414,
+                       TYPE_H3, CREAM, anchor_x="center", anchor_y="center")
             return
         if not app.desired_playing and not getattr(app, "round_started", False):
             return
@@ -1532,17 +1554,18 @@ class LauncherStage(NotationPainter, HotpotStage):
             success = getattr(app, "round_any_succeeded", False)
             self._rect((0, DESKTOP_HEADER_Y, 1280, DESKTOP_FOOTER_Y - DESKTOP_HEADER_Y), (16, 8, 13, 212))
             self._text("ln-finish-title", t("complete", lang=lang) if success else t("try_again", lang=lang),
-                       640, 304, 46, MINT if success else CORAL, anchor_x="center")
+                       640, 340, TYPE_KPI, MINT if success else CORAL,
+                       anchor_x="center", anchor_y="center", bold=True)
             out_label = t("out", lang=lang) if lang == "en" else "出局"
             summary = "   ".join(
                 f"{player_display_name(s.name, s.index, lang=lang)}: "
                 f"{out_label if s.session.failed else (f'{s.session.accuracy:.0%}' if s.session.accuracy is not None else '—')}"
                 for s in slots
             )
-            self._text("ln-finish-detail", summary, 640, 374, 18, CREAM,
-                       anchor_x="center", max_width=1080)
-            self._text("ln-finish-hint", t("any_player_next_round", lang=lang), 640, 418, 15, MUTED,
-                       anchor_x="center")
+            self._text("ln-finish-detail", summary, 640, 404, TYPE_H3, CREAM,
+                       anchor_x="center", anchor_y="center", max_width=1080)
+            self._text("ln-finish-hint", t("any_player_next_round", lang=lang), 640, 446,
+                       TYPE_BODY, MUTED, anchor_x="center", anchor_y="center")
     def _draw_pot(self):
         cx, cy = self.pot_x, POT_CY
         # 灶台与火
@@ -1787,21 +1810,24 @@ class LauncherStage(NotationPainter, HotpotStage):
 
     def _draw_stats_card(self):
         lang = resolve_language(getattr(self, "w", None))
-        self.w._card((40, 106, 252, 208), MULTI_BOX_FILL, radius=18, border=MULTI_SEAM)
+        self.w._card((DESKTOP_MARGIN_X, 120, 268, 200), MULTI_BOX_FILL, radius=16, border=MULTI_SEAM)
         session = self.w.controller.session
         indicator = preparation_indicator(session, self._position)
         if indicator is not None:
-            self._text("ln-count-label", t("get_ready", lang=lang), 60, 122, 18, CREAM_2)
-            self._text("ln-count", indicator.remaining, 58, 150, 56, GOLD)
-            self._line(60, 228, 272, 228, MULTI_SEAM, 1.5)
-            self._text("ln-prep-action", t("clap_every_beat", lang=lang), 60, 250, 20, CREAM,
-                       max_width=212)
+            self._text("ln-count-label", t("get_ready", lang=lang), 60, 140,
+                       TYPE_LABEL, CREAM_2, anchor_y="center", bold=True)
+            self._text("ln-count", indicator.remaining, 60, 180, TYPE_KPI, GOLD,
+                       anchor_y="center", bold=True)
+            self._line(60, 216, 288, 216, MULTI_SEAM, 1.5)
+            self._text("ln-prep-action", t("clap_every_beat", lang=lang), 60, 250,
+                       TYPE_BODY, CREAM, anchor_y="center", bold=True, max_width=228)
             return
-        self._text("ln-combo-label", t("combo", lang=lang), 60, 122, 18, CREAM_2)
+        self._text("ln-combo-label", t("combo", lang=lang), 60, 140,
+                   TYPE_LABEL, CREAM_2, anchor_y="center", bold=True)
         pop = 1 + .16 * math.exp(-(self._now - self._combo_pop) * 10) if self._combo_pop else 1
-        self._text("ln-combo", f"×{self._combo}", 58, 146, 52 * pop,
-                   GOLD if self._combo else MUTED, max_width=216)
-        self._line(60, 210, 272, 210, MULTI_SEAM, 1.5)
+        self._text("ln-combo", f"×{self._combo}", 60, 180, round(TYPE_KPI * pop),
+                   GOLD if self._combo else MUTED, anchor_y="center", bold=True, max_width=228)
+        self._line(60, 212, 288, 212, MULTI_SEAM, 1.5)
         accuracy = f"{session.accuracy:.0%}" if session.accuracy is not None else "—"
         rows = (
             (t("hits", lang=lang), session.hits),
@@ -1810,10 +1836,10 @@ class LauncherStage(NotationPainter, HotpotStage):
             (t("accuracy", lang=lang), accuracy),
         )
         for row_idx, (label, value) in enumerate(rows):
-            y = 222 + row_idx * 23
-            self._text(("ln-stat-label", row_idx), label, 60, y, 15, MUTED)
-            self._text(("ln-stat-val", row_idx), str(value), 272, y - 2, 18, CREAM,
-                       anchor_x="right", max_width=130)
+            y = 232 + row_idx * 22
+            self._text(("ln-stat-label", row_idx), label, 60, y, TYPE_LABEL, MUTED, anchor_y="center")
+            self._text(("ln-stat-val", row_idx), str(value), 288, y, TYPE_LABEL, CREAM,
+                       anchor_x="right", anchor_y="center", bold=True, max_width=130)
 
     def _draw_status_strip(self):
         """传送带下方操作提示：首次拍手前显示引导，开始后显示金线与休止提示。"""
@@ -1821,11 +1847,12 @@ class LauncherStage(NotationPainter, HotpotStage):
         session = self.w.controller.session
         if session.entry_time is None:
             self._text("ln-lane-hint", t("waiting_strip_hint", lang=lang),
-                       self.launch_x, 526, 15, MUTED, max_width=700)
+                       self.launch_x, 532, TYPE_LABEL, MUTED, anchor_y="center", max_width=700)
             return
-        self._text("ln-lane-hint", t("lane_hint", lang=lang), self.launch_x, 526, 16, GOLD)
-        self._text("ln-rest-hint", t("rest_hint", lang=lang), self.belt_right, 528, 14, MUTED,
-                   anchor_x="right")
+        self._text("ln-lane-hint", t("lane_hint", lang=lang), self.launch_x, 532,
+                   TYPE_LABEL, GOLD, anchor_y="center", bold=True)
+        self._text("ln-rest-hint", t("rest_hint", lang=lang), self.belt_right, 532,
+                   TYPE_CAPTION, MUTED, anchor_x="right", anchor_y="center")
 
     def _footer_hint(self, app):
         lang = resolve_language(getattr(self, "w", None))
@@ -1837,6 +1864,7 @@ class LauncherStage(NotationPainter, HotpotStage):
     def _draw_footer(self):
         lang = resolve_language(getattr(self, "w", None))
         app = self.w.controller
+        cy = DESKTOP_FOOTER_CENTER_Y
         action_keys = {"start": "play", "toggle_pause": "pause", "reset_round": "reset"}
         for rect, label, action, primary in self.w._game_buttons():
             if action == "start" and (app.desired_playing or app.paused):
@@ -1846,18 +1874,24 @@ class LauncherStage(NotationPainter, HotpotStage):
             else:
                 label = t(action_keys.get(action, label), lang=lang)
             self._desktop_button(rect, label, action, primary)
-        self._text("ln-footer-keys", self._footer_hint(app), 496, 747, 16, CREAM_2, max_width=480)
+        self._text("ln-footer-keys", self._footer_hint(app), self.launch_x, cy,
+                   TYPE_BODY, CREAM_2, anchor_y="center", max_width=460)
         source = app.clap_input
         status, token = joycon_status(source, lang=lang)
         color = {"JADE": JADE, "GOLD": GOLD, "CORAL": CORAL}.get(token, MUTED)
-        self._text("ln-footer-input", status, 1240, 742, 16, color, anchor_x="right")
         latency = app.engine.latency_ms
         if latency > 0:
+            self._text("ln-footer-input", status, DESKTOP_RIGHT_X, cy - 10,
+                       TYPE_LABEL, color, anchor_x="right", anchor_y="center", bold=True)
             lcolor = CORAL if latency > 30 else MUTED
             hint = t("wired_hint", lang=lang) if latency > 30 else ""
             self._text("ln-footer-latency",
                        t("output_latency", lang=lang, ms=f"{latency:.0f}") + hint,
-                       1240, 766, 12, lcolor, anchor_x="right")
+                       DESKTOP_RIGHT_X, cy + 12, TYPE_CAPTION, lcolor,
+                       anchor_x="right", anchor_y="center")
+        else:
+            self._text("ln-footer-input", status, DESKTOP_RIGHT_X, cy,
+                       TYPE_LABEL, color, anchor_x="right", anchor_y="center", bold=True)
 
     def _draw_prep_indicators(self):
         app = self.w.controller
@@ -1865,7 +1899,7 @@ class LauncherStage(NotationPainter, HotpotStage):
         if indicator is None:
             return
         spacing = 36
-        center_x = 640
+        center_x = (self.launch_x + self.belt_right) / 2
         y = 198
         for index, light in enumerate(indicator.lights):
             x = center_x + (index - (len(indicator.lights) - 1) / 2) * spacing
@@ -1885,11 +1919,14 @@ class LauncherStage(NotationPainter, HotpotStage):
         session = app.session
         if app.paused or session.finished:
             return
+        cx = (self.launch_x + self.belt_right) / 2
         if not app.desired_playing and session.entry_time is None:
-            self._text("ln-fb-title", t("ready", lang=lang), 640, 114, 30, CREAM, anchor_x="center")
+            self._text("ln-fb-title", t("ready", lang=lang), cx, 154,
+                       TYPE_H1, CREAM, anchor_x="center", anchor_y="center", bold=True)
             return
         if session.entry_time is None:
-            self._text("ln-fb-title", t("waiting_clap_short", lang=lang), 640, 114, 30, GOLD, anchor_x="center")
+            self._text("ln-fb-title", t("waiting_clap_short", lang=lang), cx, 154,
+                       TYPE_H1, GOLD, anchor_x="center", anchor_y="center", bold=True)
             return
         content = self._feedback_content()
         if content is not None:
@@ -1897,10 +1934,11 @@ class LauncherStage(NotationPainter, HotpotStage):
             loc_label = stage_label(label, lang=lang)
             loc_detail = stage_detail(detail, lang=lang)
             pop = 1 + .15 * math.exp(-age * 9)
-            self._text("ln-fb-title", loc_label, 640, 106, 32 * pop, color, anchor_x="center")
+            self._text("ln-fb-title", loc_label, cx, 138, round(TYPE_H1 * pop), color,
+                       anchor_x="center", anchor_y="center", bold=True)
             if loc_detail:
-                self._text("ln-fb-detail", loc_detail, 640, 148, 15, MUTED,
-                           anchor_x="center", max_width=580)
+                self._text("ln-fb-detail", loc_detail, cx, 172, TYPE_LABEL, MUTED,
+                           anchor_x="center", anchor_y="center", max_width=580)
         self._draw_prep_indicators()
 
     def _draw_overlays(self):
@@ -1909,26 +1947,30 @@ class LauncherStage(NotationPainter, HotpotStage):
         session = app.session
         if app.paused:
             self._rect((0, DESKTOP_HEADER_Y, 1280, DESKTOP_FOOTER_Y - DESKTOP_HEADER_Y), (16, 8, 13, 212))
-            self._text("ln-pause-title", t("paused", lang=lang), 640, 322, 46, GOLD, anchor_x="center")
-            self._text("ln-pause-sub", t("pause_hint", lang=lang), 640, 386, 18, CREAM, anchor_x="center")
+            self._text("ln-pause-title", t("paused", lang=lang), 640, 354,
+                       TYPE_KPI, GOLD, anchor_x="center", anchor_y="center", bold=True)
+            self._text("ln-pause-sub", t("pause_hint", lang=lang), 640, 414,
+                       TYPE_H3, CREAM, anchor_x="center", anchor_y="center")
             return
         if session.finished:
             success = not session.failed
             self._rect((0, DESKTOP_HEADER_Y, 1280, DESKTOP_FOOTER_Y - DESKTOP_HEADER_Y), (16, 8, 13, 212))
             self._text("ln-finish-title", t("complete", lang=lang) if success else t("try_again", lang=lang),
-                       640, 304, 46, MINT if success else CORAL, anchor_x="center")
+                       640, 340, TYPE_KPI, MINT if success else CORAL,
+                       anchor_x="center", anchor_y="center", bold=True)
             accuracy = f"{session.accuracy:.0%}" if session.accuracy is not None else "—"
             detail = (t("finish_detail_ok", lang=lang, hits=session.hits, misses=session.misses,
                         mistakes=session.mistakes)
                       if success else t("finish_detail_fail", lang=lang, hits=session.hits,
                                         mistakes=session.mistakes))
             detail += t("finish_accuracy", lang=lang, acc=accuracy)
-            self._text("ln-finish-detail", detail, 640, 374, 18, CREAM,
-                       anchor_x="center", max_width=1080)
+            self._text("ln-finish-detail", detail, 640, 404, TYPE_H3, CREAM,
+                       anchor_x="center", anchor_y="center", max_width=1080)
             replay = (session.failed or not app.desired_playing
                       or getattr(session, "start_rejection", None) == "insufficient_music")
             hint = t("backspace_replay", lang=lang) if replay else t("clap_next_round", lang=lang)
-            self._text("ln-finish-hint", hint, 640, 418, 15, MUTED, anchor_x="center")
+            self._text("ln-finish-hint", hint, 640, 446, TYPE_BODY, MUTED,
+                       anchor_x="center", anchor_y="center")
 
     def _draw_desktop_waiting_prompt(self, app, session):
         lang = resolve_language(getattr(self, "w", None))
@@ -1946,8 +1988,10 @@ class LauncherStage(NotationPainter, HotpotStage):
             sub = (translate_start_rejection(session.start_rejection, app.feedback[1], lang=lang)
                    if session.start_rejection else t("clap_hint_1p_playing", lang=lang))
             color, sub_color = GOLD, CREAM_2
-        self._text("ln-wait-title", title, cx, 246, 23, color, anchor_x="center", max_width=676)
-        self._text("ln-wait-sub", sub, cx, 286, 14, sub_color, anchor_x="center", max_width=676)
+        self._text("ln-wait-title", title, cx, 262, TYPE_H2, color,
+                   anchor_x="center", anchor_y="center", bold=True, max_width=676)
+        self._text("ln-wait-sub", sub, cx, 300, TYPE_BODY, sub_color,
+                   anchor_x="center", anchor_y="center", max_width=676)
 
     def _draw_desktop_beat_lane(self, app, position):
         session = app.session

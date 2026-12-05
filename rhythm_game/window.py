@@ -16,12 +16,13 @@ from .settings import SettingsPage
 from .hotpot_ui import NIGHT
 from .launcher_ui import LauncherStage
 from .stage_ui import Stage32x10
+from .ui_theme import UI_FONTS
 
 
 DESIGN_WIDTH = 1280
 DESIGN_HEIGHT = 800
 STAGE_WIDTH = 2560
-FONT_NAMES = ("PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Heiti SC", "Arial")
+FONT_NAMES = UI_FONTS
 
 
 class RhythmWindow(arcade.Window):
@@ -39,7 +40,7 @@ class RhythmWindow(arcade.Window):
         self._settings = None
         self._stage_mode = stage
         self._projector_output = stage and stage_output != "native"
-        self._lang_button = (2160, 42, 120, 54) if stage else (1034, 28, 82, 40)
+        self._lang_button = (2200, 42, 80, 54) if stage else (1056, 28, 60, 40)
         self._settings_button = (2296, 42, 176, 54) if stage else (1128, 28, 104, 40)
         self._camera = None
         self._scale = 1.0
@@ -98,9 +99,9 @@ class RhythmWindow(arcade.Window):
                 self.stage.audience_view = audience
             else:
                 self._buttons = [
-                    ((64, 736, 120, 44), "播放", "start", True),
-                    ((196, 736, 120, 44), "暂停", "toggle_pause", False),
-                    ((328, 736, 120, 44), "重置", "reset_round", False),
+                    ((40, 730, 112, 44), "播放", "start", True),
+                    ((164, 730, 112, 44), "暂停", "toggle_pause", False),
+                    ((288, 730, 112, 44), "重置", "reset_round", False),
                 ]
                 self.stage = LauncherStage(self)
         except Exception:
@@ -172,37 +173,41 @@ class RhythmWindow(arcade.Window):
             self._rounded_fill(rect, color, radius)
 
     def _text(self, key, value, x, y, size=20, color=TEXT, max_width=None, anchor_x="left",
-              font_name=None):
-        """按稳定位置缓存标签，仅在内容、缩放或位置改变时更新。"""
+              font_name=None, bold=False, anchor_y="top"):
+        """按稳定位置缓存标签，仅在内容、字重、缩放或位置改变时更新。"""
         value = str(value)
         if len(color) > 3:
             color = (*color[:3], 255)
         px, py = self._point(x, y)
         font_size = size * 0.75 * self._scale  # 设计字号为像素；Text 字号单位为点。
-        label = self._texts.get(key)
+        bold_flag = bool(bold)
+        cache_key = key if (not bold_flag and anchor_y == "top") else (key, bold_flag, anchor_y)
+        label = self._texts.get(cache_key)
         if label is None:
-            label = arcade.Text(
-                "", px, py, color,
-                font_size=font_size,
-                font_name=font_name or FONT_NAMES,
-                anchor_x=anchor_x,
-                anchor_y="top",
-            )
-            self._texts[key] = label
+            kwargs = {
+                "font_size": font_size,
+                "font_name": font_name or FONT_NAMES,
+                "anchor_x": anchor_x,
+                "anchor_y": anchor_y,
+            }
+            if bold_flag:
+                kwargs["bold"] = True
+            label = arcade.Text("", px, py, color, **kwargs)
+            self._texts[cache_key] = label
         label.x, label.y = px, py
         if label.font_size != font_size:
             label.font_size = font_size
         if label.color != color:
             label.color = color
-        source = (value, font_size, max_width)
-        if self._text_sources.get(key) != source:
+        source = (value, font_size, max_width, bold_flag)
+        if self._text_sources.get(cache_key) != source:
             label.text = value
             if max_width is not None:
                 truncated = value
                 while truncated and label.content_width > max_width * self._scale:
                     truncated = truncated[:-1]
                     label.text = truncated + "…"
-            self._text_sources[key] = source
+            self._text_sources[cache_key] = source
         label.draw()
 
     def on_draw(self):

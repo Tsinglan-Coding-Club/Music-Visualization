@@ -15,12 +15,14 @@ from time import perf_counter
 
 import arcade
 
+from .ui_theme import UI_FONTS
+
 ASSET_DIR = Path(__file__).resolve().parent.parent / "assets" / "hotpot"
 FONT_PATH = ASSET_DIR.parent / "NotoMusic-Regular.ttf"
 if FONT_PATH.exists():
     arcade.load_font(str(FONT_PATH))
-DISPLAY_FONTS = ("Avenir Next Heavy", "Arial Rounded MT Bold", "PingFang SC", "Arial")
-TEXT_FONTS = ("PingFang SC", "Heiti SC", "Arial")
+DISPLAY_FONTS = UI_FONTS
+TEXT_FONTS = UI_FONTS
 MUSIC_FONTS = ("Arial")
 NOTE_SYMBOLS = {
     1: "W",
@@ -588,14 +590,18 @@ class HotpotStage:
             arcade.draw_ellipse_filled(sx, sy, width * self.w._scale, height * self.w._scale, color)
 
     def _text(self, key, value, x, y, size, color, anchor_x="left", font_name=None,
-              max_width=None):
+              max_width=None, bold=False, anchor_y="top"):
         text = str(value)
         chinese = any(ord(char) > 127 for char in text)
         chosen = font_name or (TEXT_FONTS if chinese else DISPLAY_FONTS)
         # 同一标签在英文／中文之间切换时使用不同的 Text 缓存，避免用错字体。
         cache_key = (key, "cn" if chinese else "en")
-        self.w._text(cache_key, value, x, y, size, color, anchor_x=anchor_x,
-                     font_name=chosen, max_width=max_width)
+        kwargs = {"anchor_x": anchor_x, "font_name": chosen, "max_width": max_width}
+        if bold:
+            kwargs["bold"] = True
+        if anchor_y != "top":
+            kwargs["anchor_y"] = anchor_y
+        self.w._text(cache_key, value, x, y, size, color, **kwargs)
 
     def _center_text(self, key, value, x, y, font_size, color, font_name):
         cache = getattr(self, "_center_texts", None)
