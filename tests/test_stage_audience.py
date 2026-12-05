@@ -12,6 +12,7 @@ from unittest.mock import Mock, patch
 import beatgame
 from rhythm_game.configuration import load_config, music_display_title
 from rhythm_game.hotpot_ui import GOLD
+from rhythm_game.i18n import get_language, set_language
 from rhythm_game.stage_ui import STAGE_LABELS, Stage32x10
 from tests.helpers import CONFIG_TEXT, write_config
 
@@ -58,8 +59,20 @@ class MusicTitleTests(unittest.TestCase):
 
 class AudienceViewTests(unittest.TestCase):
     def test_audience_stats_keep_only_combo_and_accuracy(self):
+        self.addCleanup(set_language, get_language())
         stage = bare_stage()
         with patch("rhythm_game.stage_ui.preparation_indicator", return_value=None):
+            set_language("en")
+            stage.audience_view = True
+            stage._draw_stats_card()
+            self.assertEqual(labels(stage), ["Combo", "×3", "Accuracy", "90%"])
+            stage._text.reset_mock()
+            stage.audience_view = False
+            stage._draw_stats_card()
+            self.assertIn("Misses", labels(stage))
+
+            stage._text.reset_mock()
+            set_language("zh")
             stage.audience_view = True
             stage._draw_stats_card()
             self.assertEqual(labels(stage), ["连击", "×3", "正确率", "90%"])
@@ -76,20 +89,54 @@ class AudienceViewTests(unittest.TestCase):
         self.assertNotIn("预备拍不计分", labels(stage))
 
     def test_audience_view_hides_footer_and_millisecond_detail(self):
+        self.addCleanup(set_language, get_language())
         stage = bare_stage(entry_time=0)
         app = stage.w.controller
         app.feedback = ("命中", "+12.0 ms", GOLD)
         app.paused, app.desired_playing = False, True
         stage._feedback_content = Mock(return_value=("PERFECT!", "+12.0 ms", GOLD, 1.0))
+
+        set_language("en")
         stage.audience_view = True
         stage._draw_feedback()
-        self.assertEqual(labels(stage), ["完美"])
+        self.assertEqual(labels(stage), ["PERFECT!"])
         stage._text.reset_mock()
         stage._draw_footer()
         stage._text.assert_not_called()
         stage.audience_view = False
         stage._draw_feedback()
+        self.assertEqual(labels(stage), ["PERFECT!", "+12.0 ms"])
+
+        stage._text.reset_mock()
+        set_language("zh")
+        stage.audience_view = True
+        stage._draw_feedback()
+        self.assertEqual(labels(stage), ["完美"])
+        stage._text.reset_mock()
+        stage.audience_view = False
+        stage._draw_feedback()
         self.assertEqual(labels(stage), ["完美", "+12.0 ms"])
+
+    def test_stage_beat_lane_hides_chart_and_keys_in_audience_before_first_clap(self):
+        self.addCleanup(set_language, get_language())
+        set_language("en")
+        stage = bare_stage(entry_time=None)
+        app = stage.w.controller
+        app.desired_playing = True
+        stage.launch_x = 1060
+        stage.belt_right = 2472
+        stage._frame = Mock()
+        stage.audience_view = True
+        stage._draw_beat_lane(app, 0.0)
+        en_aud = labels(stage)
+        self.assertIn("Clap to Start!", en_aud)
+        self.assertIn("Chart appears after your first clap", en_aud)
+        self.assertFalse(any("Space" in txt for txt in en_aud))
+
+        stage._text.reset_mock()
+        stage.audience_view = False
+        stage._draw_beat_lane(app, 0.0)
+        self.assertTrue(any("Space / A / J" in txt for txt in labels(stage)))
 
     def test_every_english_judgment_has_a_chinese_stage_label(self):
         from rhythm_game.hotpot_ui import JUDGE_TEXT

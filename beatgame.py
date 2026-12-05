@@ -22,6 +22,8 @@ def main():
                         help="覆盖同时游玩的玩家人数（1～3）")
     parser.add_argument("--fullscreen", action="store_true", help="在输出屏当前原生尺寸下无边框全屏")
     parser.add_argument("--screen", type=int, help="全屏输出屏编号，从 0 开始；默认使用系统默认屏")
+    parser.add_argument("--lang", choices=("en", "zh"), default="en",
+                        help="UI language (en/zh), default en")
     args = parser.parse_args()
     if args.stage_output is not None and not args.stage:
         parser.error("--stage-output 需要配合 --stage")
@@ -79,7 +81,9 @@ def main():
         app = RhythmApp(args.config, enable_input=args.demo_seconds is None,
                         audio_device=args.audio_device, player_count=args.players)
         try:
+            from rhythm_game.i18n import set_language
             from rhythm_game.window import RhythmWindow
+            set_language(args.lang)
             window = RhythmWindow(app, stage=args.stage, stage_output=args.stage_output,
                                   fullscreen=args.fullscreen, screen=args.screen,
                                   audience=args.audience)

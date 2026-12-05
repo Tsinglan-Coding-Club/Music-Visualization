@@ -20,6 +20,7 @@ key = SimpleNamespace(
     NUM_ENTER=10013,
     TAB=9,
     F1=112,
+    F2=113,
     F5=116,
     R=82,
     P=80,

@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>《主音归来》节奏火锅 · 网页演示版</title>
+  <title>The Tonic Returns · Rhythm Hotpot Web Demo</title>
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
@@ -11,33 +11,38 @@
     <header class="topbar">
       <div class="brand">
         <span class="brand-dot"></span>
-        <span class="brand-title">主音归来 · 节奏火锅</span>
-        <span id="status-badge" class="status-badge">准备中…</span>
+        <span id="brand-title" class="brand-title">The Tonic Returns · Rhythm Hotpot</span>
+        <span id="status-badge" class="status-badge">Loading…</span>
       </div>
 
       <div class="toolbar-controls">
-        <div class="segmented" role="group" aria-label="画面模式">
-          <button id="mode-desktop" type="button" class="seg-btn active">桌面 1280×800</button>
-          <button id="mode-stage" type="button" class="seg-btn">舞台 32:10</button>
+        <div id="mode-group" class="segmented" role="group" aria-label="Display Mode">
+          <button id="mode-desktop" type="button" class="seg-btn active">Desktop 1280×800</button>
+          <button id="mode-stage" type="button" class="seg-btn">Stage 32:10</button>
         </div>
 
-        <div class="segmented" role="group" aria-label="玩家人数">
-          <button id="players-1" type="button" class="seg-btn active">1人</button>
-          <button id="players-2" type="button" class="seg-btn">2人</button>
-          <button id="players-3" type="button" class="seg-btn">3人</button>
+        <div id="players-group" class="segmented" role="group" aria-label="Players">
+          <button id="players-1" type="button" class="seg-btn active">1P</button>
+          <button id="players-2" type="button" class="seg-btn">2P</button>
+          <button id="players-3" type="button" class="seg-btn">3P</button>
         </div>
 
-        <button id="toggle-audience" type="button" class="pill-btn hidden">排练视图</button>
+        <button id="toggle-audience" type="button" class="pill-btn hidden">Rehearsal View</button>
 
         <label class="track-picker">
-          <span>曲目</span>
-          <select id="track-select" aria-label="选择曲目"></select>
+          <span id="track-label">Track</span>
+          <select id="track-select" aria-label="Select Track"></select>
         </label>
 
-        <button id="btn-upload" type="button" class="pill-btn">上传音频</button>
+        <button id="btn-upload" type="button" class="pill-btn">Upload Audio</button>
         <input id="audio-upload-input" type="file" accept="audio/*,.mp3,.wav,.ogg,.flac,.m4a" hidden />
 
-        <button id="btn-fullscreen" type="button" class="pill-btn">全屏</button>
+        <div id="lang-group" class="segmented" role="group" aria-label="Language">
+          <button id="lang-en" type="button" class="seg-btn active">EN</button>
+          <button id="lang-zh" type="button" class="seg-btn">中文</button>
+        </div>
+
+        <button id="btn-fullscreen" type="button" class="pill-btn">Fullscreen</button>
       </div>
     </header>
 
@@ -47,8 +52,8 @@
         <div id="loading-overlay" class="loading-overlay">
           <div class="loading-card">
             <div class="spinner"></div>
-            <h2 id="loading-text">正在初始化网页版《节奏火锅》…</h2>
-            <p id="loading-sub">首次打开需加载 Pyodide（WebAssembly），请稍候</p>
+            <h2 id="loading-text">Initializing Rhythm Hotpot Web Demo…</h2>
+            <p id="loading-sub">First load downloads Pyodide (WebAssembly); please wait</p>
           </div>
         </div>
       </div>
@@ -56,15 +61,15 @@
 
     <footer class="bottom-bar">
       <div class="bottom-actions">
-        <button id="ctrl-play" type="button" class="action-btn primary">播放 (Enter)</button>
-        <button id="clap-a" type="button" class="action-btn clap clap-a">拍手 A (Space / A / J)</button>
-        <button id="clap-b" type="button" class="action-btn clap clap-b hidden">拍手 B (K)</button>
-        <button id="clap-c" type="button" class="action-btn clap clap-c hidden">拍手 C (L)</button>
-        <button id="ctrl-reset" type="button" class="action-btn">重置 (R)</button>
-        <button id="ctrl-settings" type="button" class="action-btn">设置 (F1)</button>
+        <button id="ctrl-play" type="button" class="action-btn primary">Play (Enter)</button>
+        <button id="clap-a" type="button" class="action-btn clap clap-a">Clap A (Space / A / J)</button>
+        <button id="clap-b" type="button" class="action-btn clap clap-b hidden">Clap B (K)</button>
+        <button id="clap-c" type="button" class="action-btn clap clap-c hidden">Clap C (L)</button>
+        <button id="ctrl-reset" type="button" class="action-btn">Reset (R)</button>
+        <button id="ctrl-settings" type="button" class="action-btn">Settings (F1)</button>
       </div>
       <div id="footer-hint" class="footer-hint">
-        Enter 播放 · Space 拍手 · P 暂停 · R 重置 · F1 设置/校准
+        Enter: Play · Space / A / J: Clap · P: Pause · R: Reset · F1: Settings/Calibration · F2: EN/中文
       </div>
     </footer>
   </div>

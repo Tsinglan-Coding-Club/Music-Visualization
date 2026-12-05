@@ -125,6 +125,7 @@ class WebDeployBuildTests(unittest.TestCase):
             with zipfile.ZipFile(out / "app_bundle.zip") as zf:
                 names = set(zf.namelist())
             self.assertIn("rhythm_game/app.py", names)
+            self.assertIn("rhythm_game/i18n.py", names)
             self.assertIn("rhythm_game/window.py", names)
             self.assertIn("web_runtime/bootstrap.py", names)
             self.assertNotIn("rhythm_game/glove.py", names)
@@ -343,15 +344,30 @@ class WebGameHostIntegrationTests(unittest.TestCase):
                 self.assertFalse(host.window._closed_once)
                 self.assertFalse(host.app.log.closed)
                 s0 = json.loads(host.frame(0.016))
+                self.assertEqual(s0["language"], "en")
                 self.assertFalse(s0["stage_mode"])
                 self.assertEqual(s0["player_count"], 1)
-                self.assertTrue(any(c[0] == "draw_text" for c in canvas_mock.calls))
+                self.assertFalse(s0["round_started"])
+                initial_texts = [c[1] for c in canvas_mock.calls if c[0] == "draw_text"]
+                self.assertIn("Rhythm Hotpot", initial_texts)
+                self.assertIn("Press Play or Enter to start music", initial_texts)
+                self.assertEqual(host.window.stage._timeline(host.app, 0.0)[0], [])
+
+                canvas_mock.calls.clear()
+                s_zh = json.loads(host.set_language("zh"))
+                self.assertEqual(s_zh["language"], "zh")
+                host.frame(0.016)
+                zh_texts = [c[1] for c in canvas_mock.calls if c[0] == "draw_text"]
+                self.assertIn("节奏火锅", zh_texts)
+                self.assertIn("点击「播放」或按 Enter 开始音乐", zh_texts)
+                host.set_language("en")
 
                 host.toggle_pause()
                 audio_mock.now = 10.6
                 host.clap(0)
                 s_play = json.loads(host.frame(0.016))
                 self.assertTrue(s_play["playing"])
+                self.assertTrue(s_play["round_started"])
 
                 s_3p = json.loads(host.set_players(3))
                 self.assertEqual(s_3p["player_count"], 3)

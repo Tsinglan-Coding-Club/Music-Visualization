@@ -189,13 +189,17 @@ def build_config_toml(
 class WebGameHost:
     """网页端主宿主，包装 RhythmApp 与 WebRhythmWindow 供 JS 控制调用。"""
 
-    def __init__(self, app_dir: str | Path, manifest: dict, default_track: dict):
+    def __init__(self, app_dir: str | Path, manifest: dict, default_track: dict, lang: str = "en"):
         import arcade
         from rhythm_game.app import RhythmApp
         from rhythm_game.configuration import prepare_config_update, save_config_text
+        from rhythm_game.i18n import get_language, set_language
         from rhythm_game.window import RhythmWindow
 
         self._arcade = arcade
+        self._get_language = get_language
+        self._set_language = set_language
+        self._set_language(lang)
         self._prepare_config_update = prepare_config_update
         self._save_config_text = save_config_text
         self.app_dir = Path(app_dir)
@@ -242,7 +246,7 @@ class WebGameHost:
         self.config_path.write_text(
             build_config_toml(
                 music_rel_path=f"music/{virtual_name}",
-                title=default_track.get("title", "《节奏火锅》"),
+                title=default_track.get("title_en") or default_track.get("title", "Rhythm Hotpot"),
                 bpm=default_track.get("bpm", 140.0),
                 beat_start_seconds=default_track.get("beat_start_seconds", 0.40),
                 beat_offset_ms=default_track.get("beat_offset_ms", 0.0),
@@ -278,6 +282,7 @@ class WebGameHost:
         cfg = self.app.config
         stage = getattr(self.window, "stage", None)
         return {
+            "language": self._get_language(),
             "stage_mode": bool(self.stage_mode),
             "player_count": int(self.app.player_count),
             "audience_view": bool(self.stage_mode and getattr(stage, "audience_view", False)),
@@ -320,6 +325,10 @@ class WebGameHost:
         if self.window is not None:
             self.window.on_deactivate()
 
+    def set_language(self, lang: str) -> str:
+        self._set_language(lang)
+        return json.dumps(self.status(), ensure_ascii=False)
+
     def set_mode(self, stage: bool) -> str:
         want_stage = bool(stage)
         if want_stage == self.stage_mode:
@@ -358,7 +367,7 @@ class WebGameHost:
             self.window.close_settings(saved=False)
         virtual_name = meta.get("virtual_name") or Path(meta.get("file") or "track.mp3").name
         rel_path = self.register_track_placeholder(virtual_name)
-        title = str(meta.get("title") or Path(virtual_name).stem)
+        title = str(meta.get("title_en") or meta.get("title") or Path(virtual_name).stem)
 
         if meta.get("uploaded"):
             # 用户上传曲目：更新曲目路径与显示名，尽量保留当前节奏设置（玩家可在 F1 自行调整）。
@@ -431,8 +440,8 @@ class WebGameHost:
         self.app.clap(host_time=host_time, player=int(player))
 
 
-def create_host(app_dir: str, manifest_json: str, default_track_json: str, js_canvas_bridge, js_audio_bridge) -> WebGameHost:
+def create_host(app_dir: str, manifest_json: str, default_track_json: str, js_canvas_bridge, js_audio_bridge, lang: str = "en") -> WebGameHost:
     install_shims(js_canvas_bridge, js_audio_bridge)
     manifest = json.loads(manifest_json)
     default_track = json.loads(default_track_json)
-    return WebGameHost(app_dir, manifest, default_track)
+    return WebGameHost(app_dir, manifest, default_track, lang=lang)

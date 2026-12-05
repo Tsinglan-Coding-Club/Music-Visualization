@@ -21,6 +21,7 @@ from rhythm_game.configuration import (
 )
 from rhythm_game.core import RhythmChart, RhythmSession
 from rhythm_game.hotpot_ui import HotpotStage
+from rhythm_game.i18n import get_language, set_language
 from rhythm_game.input_bridge import ContactTransition
 from rhythm_game.launcher_ui import LauncherStage
 from rhythm_game.settings import SettingsPage
@@ -331,6 +332,7 @@ class MultiplayerStageAndWindowTests(unittest.TestCase):
         return stage
 
     def test_stage_and_desktop_three_rows_stay_in_bounds_and_audience_hides_detail(self):
+        self.addCleanup(set_language, get_language())
         app = self._make_multi_app(failed_a=True, round_finished=False)
         stage = self._mock_stage(Stage32x10, app)
         rows = stage._active_rows(3)
@@ -339,13 +341,14 @@ class MultiplayerStageAndWindowTests(unittest.TestCase):
             self.assertGreater(row.row_top, HEADER_Y)
             self.assertLess(row.belt_top + row.belt_h, 646)
 
+        set_language("en")
         stage.audience_view = False
         stage._draw_multi_stage()
         rehearsal_texts = [call.args[1] for call in stage._text.call_args_list]
-        self.assertIn("玩家 A", rehearsal_texts)
-        self.assertIn("玩家 B", rehearsal_texts)
-        self.assertIn("玩家 C", rehearsal_texts)
-        self.assertIn("已出局", rehearsal_texts)
+        self.assertIn("Player A", rehearsal_texts)
+        self.assertIn("Player B", rehearsal_texts)
+        self.assertIn("Player C", rehearsal_texts)
+        self.assertIn("Out", rehearsal_texts)
         # Single-player knockout does NOT show full-screen overlay.
         overlay_keys = [call.args[0] for call in stage._text.call_args_list if call.args[0] == "stage-overlay"]
         self.assertEqual(overlay_keys, [])
@@ -354,15 +357,45 @@ class MultiplayerStageAndWindowTests(unittest.TestCase):
         stage.audience_view = True
         stage._draw_multi_stage()
         audience_texts = [call.args[1] for call in stage._text.call_args_list]
+        self.assertNotIn("Tab: Audience View", audience_texts)
         self.assertNotIn("Tab 切换观众视图", audience_texts)
         self.assertFalse(any(isinstance(t, str) and "[J]" in t for t in audience_texts))
 
+        stage._text.reset_mock()
+        stage.audience_view = False
+        set_language("zh")
+        stage._draw_multi_stage()
+        zh_texts = [call.args[1] for call in stage._text.call_args_list]
+        self.assertIn("玩家 A", zh_texts)
+        self.assertIn("已出局", zh_texts)
+
+        set_language("en")
         desktop = self._mock_stage(LauncherStage, app)
         desktop_rows = desktop._active_rows(3)
         for row in desktop_rows:
             self.assertGreater(row.row_top, 90)
             self.assertLess(row.belt_top + row.belt_h, 700)
         desktop._draw_multi_desktop()
+
+    def test_multiplayer_waiting_hides_chart_rows_until_first_clap(self):
+        self.addCleanup(set_language, get_language())
+        set_language("en")
+        app = self._make_multi_app()
+        app.round_started = False
+        for slot in app.players:
+            slot.session.entry_time = None
+            slot.session.start_rejection = None
+        for cls in (Stage32x10, LauncherStage):
+            stage = self._mock_stage(cls, app)
+            stage._draw_compact_belt = Mock()
+            stage._draw_compact_beat_lane = Mock()
+            if cls is Stage32x10:
+                stage.audience_view = False
+                stage._draw_multi_stage()
+            else:
+                stage._draw_multi_desktop()
+            stage._draw_compact_belt.assert_not_called()
+            stage._draw_compact_beat_lane.assert_not_called()
 
     def test_stage_three_row_beat_box_aspect_ratio_is_not_overly_wide(self):
         app = self._make_multi_app()
@@ -375,11 +408,18 @@ class MultiplayerStageAndWindowTests(unittest.TestCase):
         self.assertLessEqual(box_width / row.box_h, 1.7)
 
     def test_stage_overlay_appears_only_when_all_players_finish(self):
+        self.addCleanup(set_language, get_language())
         app = self._make_multi_app(failed_a=True, round_finished=True, round_any_succeeded=True)
         stage = self._mock_stage(Stage32x10, app)
+        set_language("en")
         stage._draw_multi_stage()
         overlays = [call.args[1] for call in stage._text.call_args_list if call.args[0] == "stage-overlay"]
-        self.assertEqual(overlays, ["完成"])
+        self.assertEqual(overlays, ["Complete"])
+        stage._text.reset_mock()
+        set_language("zh")
+        stage._draw_multi_stage()
+        overlays_zh = [call.args[1] for call in stage._text.call_args_list if call.args[0] == "stage-overlay"]
+        self.assertEqual(overlays_zh, ["完成"])
 
     def test_window_routes_j_k_l_keys_only_for_active_player_count(self):
         app = SimpleNamespace(

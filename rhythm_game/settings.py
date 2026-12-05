@@ -13,6 +13,10 @@ import arcade
 from .app import BG, PANEL, LINE, TEXT, MUTED, GREEN, PURPLE, RED
 from .calibration import BeatCalibrator, TempoCalibrator
 from .configuration import HOTPOT_DEFAULT_PATTERNS
+from .i18n import (
+    field_meta, joycon_status, resolve_language, t, toggle_language,
+    translate_calibration_message,
+)
 from .music_library import discover_music
 from .notation import parse_pattern, normalize_pattern, format_pattern
 
@@ -135,13 +139,17 @@ class SettingsPage:
         self.choosing_music = False
         self.music_page = 0
 
+    def _lang(self):
+        return resolve_language(self.window)
+
     def _number(self, name):
+        lang = self._lang()
         try:
             value = float(self.values[name])
         except ValueError as exc:
-            raise ValueError(f"{FIELD_MAP[name][1]}尚未填写完整") from exc
+            raise ValueError(t("err_field_incomplete", lang=lang, field=field_meta(name, lang=lang)[0])) from exc
         if not math.isfinite(value):
-            raise ValueError("请输入有限数字")
+            raise ValueError(t("err_finite_number", lang=lang))
         return value
 
     def _draft_player_count(self):
@@ -154,6 +162,7 @@ class SettingsPage:
         return max(1, min(3, round(count)))
 
     def updates(self):
+        lang = self._lang()
         values = {
             name: self._number(name)
             for name, *_ in FIELDS
@@ -161,11 +170,11 @@ class SettingsPage:
         }
         for name in ("beats_per_bar", "game_bars", "max_mistakes", "blocksize", "player_count"):
             if not values[name].is_integer():
-                raise ValueError(f"{FIELD_MAP[name][1]}必须为整数")
+                raise ValueError(t("err_integer_required", lang=lang, field=field_meta(name, lang=lang)[0]))
             values[name] = int(values[name])
         player_count = values["player_count"]
         if not 1 <= player_count <= 3:
-            raise ValueError("玩家人数必须为 1～3")
+            raise ValueError(t("err_player_count_range", lang=lang))
         patterns = parse_pattern(self.values["note_values"])
         patterns = tuple(normalize_pattern(bar, values["beats_per_bar"]) for bar in patterns)
         values["note_values"] = list(patterns[0])
@@ -299,7 +308,7 @@ class SettingsPage:
             self.values[name] = value[:start] + value[end:]
             self.cursor = self.anchor = start
             self._edited(name)
-        self._message("已剪切" if cut else "已复制", GREEN)
+        self._message(t("cut" if cut else "copied", lang=self._lang()), GREEN)
 
     def _paste(self):
         if self.focus is None:
@@ -395,7 +404,7 @@ class SettingsPage:
         self.values["music_path"] = str(path)
         self.choosing_music = False
         self._edited("music_path")
-        self._message("已选择曲目；请检查或校准它的 BPM 和初始拍位置。")
+        self._message(t("music_selected", lang=self._lang()))
 
     def select_calibration(self, kind):
         if not self.calibrating and kind != self.calibration_kind:
@@ -454,20 +463,22 @@ class SettingsPage:
         self.app.stop()
         estimate = self.calibrator.estimate()
         self.app.record("calibration_result", kind=self.calibration_kind, **vars(estimate))
-        self._message("请核对结果，再采用并保存。" if estimate.ready else estimate.message,
-                      GREEN if estimate.ready else RED)
+        lang = self._lang()
+        msg = t("cal_check_result", lang=lang) if estimate.ready else translate_calibration_message(estimate.message, lang=lang)
+        self._message(msg, GREEN if estimate.ready else RED)
 
     def use_estimate(self):
         if self.calibrator is None or self.calibrating:
             return
         estimate = self.calibrator.estimate()
         if estimate.ready:
+            lang = self._lang()
             if self.calibration_kind == "tempo":
                 self.values["bpm"] = f"{estimate.average_bpm:.3f}".rstrip("0").rstrip(".")
-                self._message("已采用 BPM；接下来可切换到初始拍校准。保存后生效。", GREEN)
+                self._message(t("cal_bpm_applied", lang=lang), GREEN)
             else:
                 self.values["beat_offset_ms"] = f"{estimate.offset_ms:g}"
-                self._message("已采用初始拍校准结果，保存后生效。", GREEN)
+                self._message(t("cal_phase_applied", lang=lang), GREEN)
 
     def save(self):
         if self.calibrating:
@@ -499,6 +510,9 @@ class SettingsPage:
     def key_press(self, symbol, modifiers, host_time):
         command = modifiers & (arcade.key.MOD_CTRL | getattr(arcade.key, "MOD_COMMAND", 0))
         shift = modifiers & arcade.key.MOD_SHIFT
+        if symbol == getattr(arcade.key, "F2", 113):
+            toggle_language()
+            return
         if symbol == arcade.key.ESCAPE:
             if self.choosing_music:
                 self.choosing_music = False
@@ -595,7 +609,9 @@ class SettingsPage:
 
     def _field(self, name, x, y, width=500, title_override=None):
         w = self.window
-        title, unit, step = FIELD_MAP[name][1:]
+        lang = self._lang()
+        title, unit = field_meta(name, lang=lang)
+        step = FIELD_MAP[name][3]
         w._text(("field-title", name), title_override or title, x, y, 18)
         rect = (x, y + 29, width - 112, 42)
         self._field_rects[name] = rect
@@ -610,54 +626,55 @@ class SettingsPage:
 
     def _draw_music(self):
         w = self.window
+        lang = self._lang()
         count = self._draft_player_count()
         if count <= 1:
-            w._text("music-label", "音乐文件", 48, 153, 18)
+            w._text("music-label", t("music_file", lang=lang), 48, 153, 18)
             rect = (48, 184, 1012, 42)
             self._field_rects["music_path"] = rect
             w._card(rect, BG, border=PURPLE if self.focus == "music_path" else LINE)
-            self._draw_edit("music_path", 60, 195, 17, 986, placeholder="输入文件路径", key="music-path")
-            self._button("music-select", "选择音乐", (1080, 184, 152, 42), self.choose_music)
-            w._text("music-hint", "列表读取 music/ 目录；也可直接输入完整路径。音乐按原速播放，BPM 用于拍点与判定。",
-                    48, 240, 15, MUTED)
+            self._draw_edit("music_path", 60, 195, 17, 986,
+                            placeholder=t("music_path_placeholder", lang=lang), key="music-path")
+            self._button("music-select", t("choose_music", lang=lang), (1080, 184, 152, 42), self.choose_music)
+            w._text("music-hint", t("music_hint", lang=lang),
+                    48, 240, 15, MUTED, max_width=1184)
             self._field("bpm", 48, 292, 532)
             self._field("beats_per_bar", 654, 292, 532)
             self._field("note_values", 48, 401, 1184)
-            w._text("rhythm-help", "16 十六分，8. 附点八分；r4/r8/r16 为四分/八分/十六分休止（0=r4）；| 分小节。",
-                    48, 486, 15, MUTED)
-            w._text("rhythm-rest-help", "休止拍内不要敲：空过绿勾，敲了红叉；每小节总时值须填满。",
-                    48, 510, 15, MUTED)
+            w._text("rhythm-help", t("rhythm_help", lang=lang), 48, 486, 15, MUTED, max_width=1184)
+            w._text("rhythm-rest-help", t("rhythm_rest_help", lang=lang), 48, 510, 15, MUTED, max_width=1184)
             self._field("beat_start_seconds", 48, 532, 532)
             self._field("beat_offset_ms", 654, 532, 532)
-            self._button("triple-example", "三拍示例", (48, 626, 124, 40), lambda: self.use_pattern_example(3))
-            self._button("quadruple-example", "四拍示例", (188, 626, 124, 40), lambda: self.use_pattern_example(4))
-            self._button("hotpot-defaults", "火锅三人默认", (328, 626, 144, 40), self.use_hotpot_defaults)
-            w._text("pattern-cycle", "多个谱面小节循环使用；正式游戏长度与玩家人数在“游戏规则”设置。", 492, 638, 15, MUTED)
+            self._button("triple-example", t("preset_3_4", lang=lang), (48, 626, 124, 40), lambda: self.use_pattern_example(3))
+            self._button("quadruple-example", t("preset_4_4", lang=lang), (188, 626, 124, 40), lambda: self.use_pattern_example(4))
+            self._button("hotpot-defaults", t("preset_hotpot_3p", lang=lang), (328, 626, 144, 40), self.use_hotpot_defaults)
+            w._text("pattern-cycle", t("pattern_cycle", lang=lang), 492, 638, 15, MUTED, max_width=740)
             return
 
-        w._text("music-label", "音乐文件", 48, 146, 17)
+        w._text("music-label", t("music_file", lang=lang), 48, 146, 17)
         rect = (48, 173, 1012, 38)
         self._field_rects["music_path"] = rect
         w._card(rect, BG, border=PURPLE if self.focus == "music_path" else LINE)
-        self._draw_edit("music_path", 60, 182, 16, 986, placeholder="输入文件路径", key="music-path")
-        self._button("music-select", "选择音乐", (1080, 173, 152, 38), self.choose_music)
+        self._draw_edit("music_path", 60, 182, 16, 986,
+                        placeholder=t("music_path_placeholder", lang=lang), key="music-path")
+        self._button("music-select", t("choose_music", lang=lang), (1080, 173, 152, 38), self.choose_music)
         self._field("bpm", 48, 224, 532)
         self._field("beats_per_bar", 654, 224, 532)
-        self._field("note_values", 48, 308, 1184, title_override="玩家 A 节奏时值")
+        self._field("note_values", 48, 308, 1184, title_override=t("player_a_pattern", lang=lang))
         self._field("patterns_2", 48, 390, 1184)
         if count >= 3:
             self._field("patterns_3", 48, 472, 1184)
             timing_y, btn_y = 556, 638
         else:
             timing_y, btn_y = 482, 574
-            w._text("rhythm-help", "16 十六分，8. 附点八分；r4/r8/r16 为休止（0=r4）；| 分小节，各玩家须填满相同拍数。",
-                    48, 628, 14, MUTED)
+            w._text("rhythm-help", t("rhythm_help_multi", lang=lang),
+                    48, 628, 14, MUTED, max_width=1184)
         self._field("beat_start_seconds", 48, timing_y, 532)
         self._field("beat_offset_ms", 654, timing_y, 532)
-        self._button("triple-example", "三拍示例", (48, btn_y, 124, 38), lambda: self.use_pattern_example(3))
-        self._button("quadruple-example", "四拍示例", (188, btn_y, 124, 38), lambda: self.use_pattern_example(4))
-        self._button("hotpot-defaults", "火锅三人默认", (328, btn_y, 144, 38), self.use_hotpot_defaults)
-        w._text("pattern-cycle", "A/B/C 各自循环使用小节谱面；| 分小节，r4/r8 为休止，须填满相同拍数。",
+        self._button("triple-example", t("preset_3_4", lang=lang), (48, btn_y, 124, 38), lambda: self.use_pattern_example(3))
+        self._button("quadruple-example", t("preset_4_4", lang=lang), (188, btn_y, 124, 38), lambda: self.use_pattern_example(4))
+        self._button("hotpot-defaults", t("preset_hotpot_3p", lang=lang), (328, btn_y, 144, 38), self.use_hotpot_defaults)
+        w._text("pattern-cycle", t("pattern_cycle_multi", lang=lang),
                 492, btn_y + 10, 14, MUTED, max_width=740)
 
     def use_hotpot_defaults(self):
@@ -667,7 +684,7 @@ class SettingsPage:
         self.values["patterns_2"] = format_pattern(HOTPOT_DEFAULT_PATTERNS[1])
         self.values["patterns_3"] = format_pattern(HOTPOT_DEFAULT_PATTERNS[2])
         self._focus("note_values", select_all=True)
-        self._message("已填入《节奏火锅》三人默认谱面，保存后生效。")
+        self._message(t("hotpot_defaults_loaded", lang=self._lang()))
 
     def use_pattern_example(self, beats):
         self.values["beats_per_bar"] = str(beats)
@@ -680,88 +697,101 @@ class SettingsPage:
             self.values["patterns_2"] = format_pattern(HOTPOT_DEFAULT_PATTERNS[1])
             self.values["patterns_3"] = format_pattern(HOTPOT_DEFAULT_PATTERNS[2])
         self._focus("note_values", select_all=True)
-        self._message("已填入节奏示例，可继续修改；保存后生效。")
+        self._message(t("preset_loaded", lang=self._lang()))
 
     def _draw_game(self):
         w = self.window
+        lang = self._lang()
         self._field("player_count", 48, 170, 360)
         self._field("game_bars", 444, 170, 360)
         self._field("max_mistakes", 840, 170, 360)
-        w._text("game-players-help", "玩家人数支持 1～3 人；多人模式下可在“音乐与节奏”为每位玩家分别设置节奏时值。", 48, 266, 17)
-        w._text("game-errors-help", "出错的四分拍累计到上限即出局；同一拍内最多计 1 次错误，0 表示不设上限。", 48, 304, 17)
-        w._text("game-errors-dedupe", "多人游玩时单人出局不影响其他玩家继续和音乐播放；全部结束才结算本轮。", 48, 342, 16, MUTED)
-        w._text("game-start-help", "任一玩家拍手启动 → 等归属小节结束 → 一个完整小节逐拍预备、倒计时 → 全员同步开始", 48, 392, 17)
-        w._text("game-last-beat-help", "最后一拍的启动归入下一小节；三拍子的第 3 拍、四拍子的第 4 拍同样处理。", 48, 434, 16, MUTED)
-        w._text("game-bars-auto", "正式游戏长度填 0：自动用满剩余音乐中的完整小节。", 48, 466, 15, MUTED)
-        w._text("game-retry-help", "全部玩家完成或出局后音乐继续；任一玩家再次拍手可重新开始。", 48, 496, 17)
+        w._text("game-players-help", t("game_players_help", lang=lang), 48, 266, 17, max_width=1184)
+        w._text("game-errors-help", t("game_errors_help", lang=lang), 48, 304, 17, max_width=1184)
+        w._text("game-errors-dedupe", t("game_errors_dedupe", lang=lang), 48, 342, 16, MUTED, max_width=1184)
+        w._text("game-start-help", t("game_start_help", lang=lang), 48, 392, 17, max_width=1184)
+        w._text("game-last-beat-help", t("game_last_beat_help", lang=lang), 48, 434, 16, MUTED, max_width=1184)
+        w._text("game-bars-auto", t("game_bars_auto", lang=lang), 48, 466, 15, MUTED, max_width=1184)
+        w._text("game-retry-help", t("game_retry_help", lang=lang), 48, 496, 17, max_width=1184)
 
     def _draw_audio(self):
         w = self.window
+        lang = self._lang()
         for index, name in enumerate(TAB_FIELDS["audio"]):
             self._field(name, 48 + (index % 2) * 606, 170 + (index // 2) * 112, 532)
-        w._text("audio-help", "输入补偿：正值从拍掌时间扣除；判定容差：目标前后的允许误差；缓冲 0 表示自动。",
-                48, 526, 15, MUTED)
-        w._text("audio-keys-help", "键盘备用：单人使用空格，多人使用 J / K / L（分别对应玩家 A / B / C，空格=A）。",
-                48, 550, 14, MUTED)
+        w._text("audio-help", t("audio_help", lang=lang), 48, 526, 15, MUTED, max_width=1184)
+        w._text("audio-keys-help", t("audio_keys_help", lang=lang), 48, 550, 14, MUTED, max_width=1184)
         latency = self.app.engine.latency_ms
         warning = latency > 30
-        latency_text = (f"当前输出延迟 {latency:.1f} ms"
-                        + (" · 蓝牙通常较大，建议改用内置扬声器或有线耳机" if warning else " · 低延迟"))
+        latency_text = t("latency_high" if warning else "latency_ok", lang=lang, ms=latency)
         w._text("audio-latency", latency_text, 48, 574, 14,
                 RED if warning else GREEN, max_width=1184)
         source = self.app.clap_input
         if source is not None:
-            statuses = {"starting": "拍掌输入启动中", "waiting": "等待 Joy-Con 脚本连接",
-                        "connected": source.detail or "Joy-Con 脚本已连接",
-                        "error": "拍掌输入监听失败", "stopped": "拍掌输入已关闭"}
-            w._text("settings-input", statuses.get(source.status, "拍掌输入未连接"), 48, 608, 17, MUTED, max_width=520)
-            self._button("input-restart", "重启监听", (590, 596, 110, 42), self.app.reconnect_input)
+            statuses = {
+                "starting": t("settings_input_starting", lang=lang),
+                "waiting": t("settings_input_waiting", lang=lang),
+                "connected": (source.detail if (lang == "zh" and source.detail) else t("settings_input_connected", lang=lang)),
+                "error": t("settings_input_error", lang=lang),
+                "stopped": t("settings_input_stopped", lang=lang),
+            }
+            w._text("settings-input", statuses.get(source.status, t("settings_input_unconnected", lang=lang)),
+                    48, 608, 17, MUTED, max_width=520)
+            self._button("input-restart", t("restart_input", lang=lang), (590, 596, 148, 42), self.app.reconnect_input)
         else:
-            w._text("settings-input", "外部拍掌输入已关闭（config.toml 的 [input] enabled=false）",
-                    48, 608, 16, MUTED)
+            w._text("settings-input", t("settings_input_disabled", lang=lang),
+                    48, 608, 16, MUTED, max_width=1184)
 
     def _draw_calibration(self):
         w = self.window
-        for index, (kind, title) in enumerate((("tempo", "速度校准"), ("phase", "初始拍校准"))):
-            self._button(kind, title, (48 + index * 190, 162, 172, 42),
+        lang = self._lang()
+        for index, (kind, title) in enumerate((("tempo", t("cal_tempo", lang=lang)), ("phase", t("cal_phase", lang=lang)))):
+            self._button(kind, title, (48 + index * 208, 162, 190, 42),
                          lambda k=kind: self.select_calibration(k), primary=self.calibration_kind == kind,
                          enabled=not self.calibrating)
         w._text("calibration-track", Path(self.values["music_path"]).name, 48, 228, 18, max_width=1184)
-        summary = f'设定 {self.values["bpm"]} BPM · 初始拍 {self.values["beat_start_seconds"]} 秒 · 微调 {self.values["beat_offset_ms"]} ms'
+        summary = t("cal_summary", lang=lang,
+                    bpm=self.values["bpm"],
+                    start=self.values["beat_start_seconds"],
+                    offset=self.values["beat_offset_ms"])
         w._text("calibration-settings", summary, 48, 263, 17, MUTED, max_width=1184)
-        instructions = ("听音乐，连续按每个四分音符拍手；至少 8 拍，稳定 16 拍自动结束。" if self.calibration_kind == "tempo"
-                        else "先确定 BPM 和大致初始拍位置，再听音乐逐拍拍手；至少 8 拍。")
-        w._text("calibration-instruction", instructions + " 空格可备用。", 48, 309, 18, max_width=1184)
-        caveat = ("请自行核对半速／倍速；漏拍、多拍和个人跟拍偏差会影响结果。" if self.calibration_kind == "tempo"
-                  else "此项微调当前起点附近 ±半拍；整拍／整小节偏差需先手动改初始拍位置。")
-        w._text("calibration-caveat", caveat, 48, 344, 15, MUTED)
-        self._button("start", "重新采样" if self.calibrator else "开始采样", (48, 391, 152, 42),
-                     self.start_calibration, enabled=not self.calibrating)
-        self._button("finish", "完成", (216, 391, 104, 42), self.finish_calibration, enabled=self.calibrating)
-        self._button("use", "采用结果", (336, 391, 152, 42), self.use_estimate,
+        instructions = t("cal_inst_tempo" if self.calibration_kind == "tempo" else "cal_inst_phase", lang=lang)
+        w._text("calibration-instruction", instructions + t("cal_space_hint", lang=lang),
+                48, 309, 18, max_width=1184)
+        caveat = t("cal_cav_tempo" if self.calibration_kind == "tempo" else "cal_cav_phase", lang=lang)
+        w._text("calibration-caveat", caveat, 48, 344, 15, MUTED, max_width=1184)
+        self._button("start", t("cal_restart" if self.calibrator else "cal_start", lang=lang),
+                     (48, 391, 168, 42), self.start_calibration, enabled=not self.calibrating)
+        self._button("finish", t("cal_finish", lang=lang), (232, 391, 108, 42),
+                     self.finish_calibration, enabled=self.calibrating)
+        self._button("use", t("cal_apply", lang=lang), (356, 391, 168, 42), self.use_estimate,
                      enabled=self.calibrator is not None and self.calibrator.estimate().ready and not self.calibrating)
         estimate = self.calibrator.estimate() if self.calibrator else None
         w._line(48, 464, 1232, 464, LINE)
-        w._text("calibration-heading", "采样中" if self.calibrating else "采样结果", 48, 488, 21)
+        w._text("calibration-heading", t("cal_heading_sampling" if self.calibrating else "cal_heading_result", lang=lang),
+                48, 488, 21)
         if estimate:
-            w._text("calibration-count", f"采集 {estimate.count} 拍 · 有效 {estimate.used} · 排除 {estimate.rejected}",
+            w._text("calibration-count",
+                    t("cal_count", lang=lang, count=estimate.count, used=estimate.used, rejected=estimate.rejected),
                     48, 530, 17, MUTED)
             bpm = f"{estimate.average_bpm:.2f}" if estimate.average_bpm is not None else "—"
-            difference = (f" · 与设定差 {estimate.average_bpm - self._number('bpm'):+.2f}"
+            difference = (t("cal_bpm_diff", lang=lang, diff=estimate.average_bpm - self._number("bpm"))
                           if estimate.average_bpm is not None else "")
-            w._text("calibration-bpm", f"跟拍速度 {bpm} BPM" + difference, 48, 568, 24, max_width=1184)
+            w._text("calibration-bpm", t("cal_bpm", lang=lang, bpm=bpm) + difference, 48, 568, 24, max_width=1184)
             if self.calibration_kind == "phase":
-                result = f"建议微调 {estimate.offset_ms:+.2f} ms · 首拍 {estimate.first_beat_seconds:.3f} 秒"
+                result = t("cal_phase_result", lang=lang,
+                           offset=estimate.offset_ms, first=estimate.first_beat_seconds)
                 w._text("calibration-result", result, 48, 612, 18)
         else:
-            w._text("calibration-empty", "等待采样", 48, 540, 18, MUTED)
+            w._text("calibration-empty", t("cal_waiting", lang=lang), 48, 540, 18, MUTED)
 
     def _draw_music_chooser(self):
         w = self.window
+        lang = self._lang()
         self._buttons.clear()
         w._card((32, 135, 1216, 557), BG, border=TEXT)
-        w._text("chooser-title", "选择音乐", 52, 153, 23)
-        self._button("chooser-close", "关闭", (1126, 148, 100, 40), lambda: setattr(self, "choosing_music", False))
+        w._text("chooser-title", t("chooser_title", lang=lang), 52, 153, 23)
+        self._button("chooser-close", t("chooser_close", lang=lang), (1126, 148, 100, 40),
+                     lambda: setattr(self, "choosing_music", False))
         start = self.music_page * 7
         for index, path in enumerate(self.music_choices[start:start + 7]):
             try:
@@ -770,25 +800,33 @@ class SettingsPage:
                 label = str(path)
             self._button(("song", index), label, (52, 207 + index * 55, 1174, 44), lambda p=path: self.select_music(p))
         if not self.music_choices:
-            w._text("chooser-empty", "music/ 内没有可选音频。放入文件后重开列表，或直接输入音乐路径。", 52, 240, 18, MUTED)
-        self._button("previous", "上一页", (52, 622, 104, 42),
+            w._text("chooser-empty", t("chooser_empty", lang=lang), 52, 240, 18, MUTED, max_width=1160)
+        self._button("previous", t("prev_page", lang=lang), (52, 622, 104, 42),
                      lambda: setattr(self, "music_page", self.music_page - 1), enabled=self.music_page > 0)
-        self._button("next", "下一页", (172, 622, 104, 42),
+        self._button("next", t("next_page", lang=lang), (172, 622, 104, 42),
                      lambda: setattr(self, "music_page", self.music_page + 1), enabled=start + 7 < len(self.music_choices))
         w._text("chooser-page", f"{self.music_page + 1} / {max(1, (len(self.music_choices) + 6) // 7)}", 300, 635, 16, MUTED)
 
     def draw(self):
         w = self.window
+        lang = self._lang()
         self._buttons.clear()
         self._field_rects.clear()
-        w._text("settings-title", "设置", 48, 26, 26)
-        self._button("return", "取消并返回", (1072, 24, 160, 42), w.close_settings, enabled=not self.calibrating)
-        for index, (tab, title) in enumerate((("music", "音乐与节奏"), ("game", "游戏规则"), ("calibration", "校准"), ("audio", "声音与输入"))):
-            self._button(("tab", tab), title, (48 + index * 180, 88, 164, 42),
+        w._text("settings-title", t("settings_title", lang=lang), 48, 26, 26)
+        self._button("lang", t("lang_setting_btn", lang=lang), (886, 24, 168, 42), toggle_language)
+        self._button("return", t("cancel_return", lang=lang), (1072, 24, 160, 42), w.close_settings, enabled=not self.calibrating)
+        for index, (tab, title) in enumerate((
+            ("music", t("tab_music", lang=lang)),
+            ("game", t("tab_game", lang=lang)),
+            ("calibration", t("tab_calibration", lang=lang)),
+            ("audio", t("tab_audio", lang=lang)),
+        )):
+            self._button(("tab", tab), title, (48 + index * 196, 88, 180, 42),
                          lambda t=tab: self.switch_tab(t), primary=self.tab == tab, enabled=not self.calibrating)
         {"music": self._draw_music, "game": self._draw_game, "calibration": self._draw_calibration, "audio": self._draw_audio}[self.tab]()
-        for index, line in enumerate(textwrap.wrap(self.status, width=68)[:2]):
+        wrap_w = 96 if lang == "en" else 68
+        for index, line in enumerate(textwrap.wrap(self.status, width=wrap_w)[:2]):
             w._text(("settings-status", index), line, 48, 686 + index * 22, 15, self.status_color, max_width=1184)
-        self._button("save", "保存并返回", (48, 744, 160, 42), self.save, primary=True, enabled=not self.calibrating)
+        self._button("save", t("save_return", lang=lang), (48, 744, 176, 42), self.save, primary=True, enabled=not self.calibrating)
         if self.choosing_music:
             self._draw_music_chooser()

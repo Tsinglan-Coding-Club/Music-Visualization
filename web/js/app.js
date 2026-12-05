@@ -2,6 +2,7 @@ import { WebAudioBridge } from "./audio_bridge.js";
 import { WebCanvasBridge } from "./canvas_bridge.js";
 
 const PYODIDE_CDN = "https://cdn.jsdelivr.net/pyodide/v0.27.5/full/pyodide.js";
+const LANG_STORAGE_KEY = "rhythm_hotpot_lang";
 
 const KEY_CODE_MAP = {
   Space: 32,
@@ -9,6 +10,7 @@ const KEY_CODE_MAP = {
   NumpadEnter: 10013,
   Tab: 9,
   F1: 112,
+  F2: 113,
   F5: 116,
   KeyR: 82,
   KeyP: 80,
@@ -35,6 +37,7 @@ const BLOCK_DEFAULT_CODES = new Set([
   "Space",
   "Tab",
   "F1",
+  "F2",
   "F5",
   "Backspace",
   "ArrowLeft",
@@ -43,13 +46,116 @@ const BLOCK_DEFAULT_CODES = new Set([
   "ArrowDown",
 ]);
 
-function loadScript(src) {
+const WEB_I18N = {
+  en: {
+    htmlLang: "en",
+    pageTitle: "The Tonic Returns · Rhythm Hotpot Web Demo",
+    brandTitle: "The Tonic Returns · Rhythm Hotpot",
+    loadingBadge: "Loading…",
+    modeDesktop: "Desktop 1280×800",
+    modeStage: "Stage 32:10",
+    playersSuffix: "P",
+    audienceOn: "Audience View ✓",
+    audienceOff: "Rehearsal View",
+    trackLabel: "Track",
+    uploadBtn: "Upload Audio",
+    fullscreenBtn: "Fullscreen",
+    initFail: "Initialization Failed",
+    loadAssetsMain: "Loading assets and track catalog…",
+    loadAssetsSub: "Loading hotpot sprites, music font & default track",
+    loadAudioPyodideMain: "Decoding music and loading Python runtime…",
+    loadAudioPyodideSub: "First load may take a few seconds, please wait",
+    startEngineMain: "Starting Rhythm Hotpot engine…",
+    startEngineSub: "Unpacking modules and initializing Desktop (1P)",
+    clapA: "Clap A (Space / A / J)",
+    clapB: "Clap B (K)",
+    clapC: "Clap C (L)",
+    resetBtn: "Reset (R)",
+    playBtn: "Play (Enter)",
+    pauseBtn: "Pause (P)",
+    resumeBtn: "Resume (P)",
+    settingsOpenBtn: "Settings (F1)",
+    settingsCloseBtn: "Close Settings (Esc)",
+    stageModeTag: "32:10 Stage",
+    desktopModeTag: "Desktop",
+    statusBadge: "{bpm} BPM · {count}P · {mode}",
+    hint1P: "Enter: Play · Space / A / J: Clap · P: Pause · R: Reset · F1: Settings · F2: EN/中文",
+    hintMulti: "Enter: Play · {keys}: Clap (Space / A = Player A) · P: Pause · F1: Settings · F2: EN/中文",
+    audioLoading: "Loading audio…",
+    audioError: "Audio error: {msg}",
+    decodingFile: "Decoding {name}…",
+    decodeFailed: "Unable to decode audio: {msg}",
+    uploadPrefix: "Upload: {stem}",
+    noTracksError: "No tracks available in tracks.json",
+    missingAudioError: "Track {name} is missing an audio source",
+    scriptLoadError: "Failed to load script: {src}",
+    assetFetchError: "Failed to load {file} ({status})",
+  },
+  zh: {
+    htmlLang: "zh-CN",
+    pageTitle: "《主音归来》节奏火锅 · 网页演示版",
+    brandTitle: "主音归来 · 节奏火锅",
+    loadingBadge: "准备中…",
+    modeDesktop: "桌面 1280×800",
+    modeStage: "舞台 32:10",
+    playersSuffix: "人",
+    audienceOn: "观众视图 ✓",
+    audienceOff: "排练视图",
+    trackLabel: "曲目",
+    uploadBtn: "上传音频",
+    fullscreenBtn: "全屏",
+    initFail: "初始化失败",
+    loadAssetsMain: "正在加载素材与曲目清单…",
+    loadAssetsSub: "读取火锅贴图、音乐字体与默认音轨",
+    loadAudioPyodideMain: "正在解码默认音乐与加载 Python 运行时…",
+    loadAudioPyodideSub: "首次打开约需数秒，请稍候",
+    startEngineMain: "正在启动《节奏火锅》引擎…",
+    startEngineSub: "解压脚本并初始化桌面模式（1 人）",
+    clapA: "拍手 A (Space / A / J)",
+    clapB: "拍手 B (K)",
+    clapC: "拍手 C (L)",
+    resetBtn: "重置 (R)",
+    playBtn: "播放 (Enter)",
+    pauseBtn: "暂停 (P)",
+    resumeBtn: "继续 (P)",
+    settingsOpenBtn: "设置 (F1)",
+    settingsCloseBtn: "关闭设置 (Esc)",
+    stageModeTag: "32:10 舞台",
+    desktopModeTag: "桌面",
+    statusBadge: "{bpm} BPM · {count} 人 · {mode}",
+    hint1P: "Enter 播放 · Space / A / J 拍手 · P 暂停 · R 重置 · F1 设置/校准 · F2 EN/中文",
+    hintMulti: "Enter 播放 · {keys} 拍手（Space / A = 玩家 A）· P 暂停 · F1 设置 · F2 EN/中文",
+    audioLoading: "加载音频中…",
+    audioError: "音频错误：{msg}",
+    decodingFile: "解码 {name}…",
+    decodeFailed: "无法解码音频：{msg}",
+    uploadPrefix: "上传：{stem}",
+    noTracksError: "tracks.json 中没有可用曲目",
+    missingAudioError: "曲目 {name} 缺少音频文件",
+    scriptLoadError: "无法加载脚本：{src}",
+    assetFetchError: "{file} 加载失败 ({status})",
+  },
+};
+
+function detectInitialLang() {
+  try {
+    const param = new URLSearchParams(window.location.search).get("lang");
+    if (param === "zh" || param === "en") return param;
+    const saved = window.localStorage.getItem(LANG_STORAGE_KEY);
+    if (saved === "zh" || saved === "en") return saved;
+  } catch {
+    // Ignore storage/URL access errors
+  }
+  return "en";
+}
+
+function loadScript(src, errorText) {
   return new Promise((resolve, reject) => {
     const el = document.createElement("script");
     el.src = src;
     el.async = true;
     el.onload = () => resolve();
-    el.onerror = () => reject(new Error(`无法加载脚本：${src}`));
+    el.onerror = () => reject(new Error(errorText));
     document.head.appendChild(el);
   });
 }
@@ -64,12 +170,15 @@ function getModifiers(e) {
 
 class WebAppController {
   constructor() {
+    this.lang = detectInitialLang();
     this.canvas = document.getElementById("game-canvas");
     this.stageViewport = document.querySelector(".stage-viewport");
     this.stageFrame = document.getElementById("canvas-frame");
     this.loader = document.getElementById("loading-overlay");
     this.loaderText = document.getElementById("loading-text");
     this.loaderSub = document.getElementById("loading-sub");
+    this.brandTitle = document.getElementById("brand-title");
+    this.trackLabel = document.getElementById("track-label");
     this.trackSelect = document.getElementById("track-select");
     this.fileInput = document.getElementById("audio-upload-input");
     this.btnDesktop = document.getElementById("mode-desktop");
@@ -77,6 +186,8 @@ class WebAppController {
     this.btnAudience = document.getElementById("toggle-audience");
     this.btnFullscreen = document.getElementById("btn-fullscreen");
     this.btnUpload = document.getElementById("btn-upload");
+    this.btnLangEn = document.getElementById("lang-en");
+    this.btnLangZh = document.getElementById("lang-zh");
     this.playerBtns = [
       document.getElementById("players-1"),
       document.getElementById("players-2"),
@@ -104,6 +215,68 @@ class WebAppController {
     this.animating = false;
   }
 
+  _wt(key, params = null) {
+    const dict = WEB_I18N[this.lang] || WEB_I18N.en;
+    let template = dict[key] ?? WEB_I18N.en[key] ?? key;
+    if (params) {
+      for (const [k, v] of Object.entries(params)) {
+        template = template.replaceAll(`{${k}}`, String(v));
+      }
+    }
+    return template;
+  }
+
+  _trackLabel(track) {
+    if (track.uploaded && track.stem) {
+      return this._wt("uploadPrefix", { stem: track.stem });
+    }
+    if (this.lang === "zh") {
+      return track.title_zh || track.title || track.id;
+    }
+    return track.title_en || track.title || track.id;
+  }
+
+  _applyLanguageToDOM(lang) {
+    this.lang = lang === "zh" ? "zh" : "en";
+    try {
+      window.localStorage.setItem(LANG_STORAGE_KEY, this.lang);
+    } catch {
+      // Ignore storage failures
+    }
+    document.documentElement.lang = this._wt("htmlLang");
+    document.title = this._wt("pageTitle");
+    if (this.brandTitle) this.brandTitle.textContent = this._wt("brandTitle");
+    if (this.btnDesktop) this.btnDesktop.textContent = this._wt("modeDesktop");
+    if (this.btnStage) this.btnStage.textContent = this._wt("modeStage");
+    this.playerBtns.forEach((btn, idx) => {
+      if (btn) btn.textContent = `${idx + 1}${this._wt("playersSuffix")}`;
+    });
+    if (this.trackLabel) this.trackLabel.textContent = this._wt("trackLabel");
+    if (this.btnUpload) this.btnUpload.textContent = this._wt("uploadBtn");
+    if (this.btnFullscreen) this.btnFullscreen.textContent = this._wt("fullscreenBtn");
+    if (this.btnLangEn) this.btnLangEn.classList.toggle("active", this.lang === "en");
+    if (this.btnLangZh) this.btnLangZh.classList.toggle("active", this.lang === "zh");
+    if (this.clapBtns[0]) this.clapBtns[0].textContent = this._wt("clapA");
+    if (this.clapBtns[1]) this.clapBtns[1].textContent = this._wt("clapB");
+    if (this.clapBtns[2]) this.clapBtns[2].textContent = this._wt("clapC");
+    if (this.btnReset) this.btnReset.textContent = this._wt("resetBtn");
+    if (!this.lastStatus && this.statusBadge) {
+      this.statusBadge.textContent = this._wt("loadingBadge");
+    }
+    if (this.tracksCatalog.length > 0) {
+      this._populateTrackSelect();
+    }
+  }
+
+  _setLanguage(lang) {
+    const normalized = lang === "zh" ? "zh" : "en";
+    this._applyLanguageToDOM(normalized);
+    if (this.host) {
+      const status = JSON.parse(this.host.set_language(normalized));
+      this._updateToolbar(status);
+    }
+  }
+
   setLoading(main, sub = "") {
     if (this.loaderText) this.loaderText.textContent = main;
     if (this.loaderSub) this.loaderSub.textContent = sub;
@@ -114,7 +287,7 @@ class WebAppController {
   }
 
   showError(msg) {
-    this.setLoading("初始化失败", msg);
+    this.setLoading(this._wt("initFail"), msg);
     if (this.loader) {
       this.loader.classList.remove("hidden");
       this.loader.classList.add("error");
@@ -122,16 +295,17 @@ class WebAppController {
   }
 
   async init() {
+    this._applyLanguageToDOM(this.lang);
     try {
-      this.setLoading("正在加载素材与曲目清单…", "读取火锅贴图、音乐字体与默认音轨");
+      this.setLoading(this._wt("loadAssetsMain"), this._wt("loadAssetsSub"));
       const [manifestResp, tracksResp, bundleResp] = await Promise.all([
         fetch("./asset_manifest.json"),
         fetch("./tracks/tracks.json"),
         fetch("./app_bundle.zip"),
       ]);
-      if (!manifestResp.ok) throw new Error(`asset_manifest.json 加载失败 (${manifestResp.status})`);
-      if (!tracksResp.ok) throw new Error(`tracks.json 加载失败 (${tracksResp.status})`);
-      if (!bundleResp.ok) throw new Error(`app_bundle.zip 加载失败 (${bundleResp.status})`);
+      if (!manifestResp.ok) throw new Error(this._wt("assetFetchError", { file: "asset_manifest.json", status: manifestResp.status }));
+      if (!tracksResp.ok) throw new Error(this._wt("assetFetchError", { file: "tracks.json", status: tracksResp.status }));
+      if (!bundleResp.ok) throw new Error(this._wt("assetFetchError", { file: "app_bundle.zip", status: bundleResp.status }));
 
       const [manifest, tracksJson, bundleBuffer] = await Promise.all([
         manifestResp.json(),
@@ -142,19 +316,19 @@ class WebAppController {
       this.tracksCatalog = tracksJson.tracks || [];
       const defaultTrack =
         this.tracksCatalog.find((t) => t.id === tracksJson.default_track_id) || this.tracksCatalog[0];
-      if (!defaultTrack) throw new Error("tracks.json 中没有可用曲目");
+      if (!defaultTrack) throw new Error(this._wt("noTracksError"));
       this.activeTrackId = defaultTrack.id;
 
-      this.setLoading("正在解码默认音乐与加载 Python 运行时…", "首次打开约需数秒，请稍候");
+      this.setLoading(this._wt("loadAudioPyodideMain"), this._wt("loadAudioPyodideSub"));
       await Promise.all([
         document.fonts.ready,
         this.canvasBridge.preloadImages(manifest.images || []),
         this.audioBridge.preloadSfx(manifest.sounds || []),
         this._prepareTrackAudio(defaultTrack),
-        loadScript(PYODIDE_CDN),
+        loadScript(PYODIDE_CDN, this._wt("scriptLoadError", { src: PYODIDE_CDN })),
       ]);
 
-      this.setLoading("正在启动《节奏火锅》引擎…", "解压脚本并初始化桌面模式（1 人）");
+      this.setLoading(this._wt("startEngineMain"), this._wt("startEngineSub"));
       this.pyodide = await window.loadPyodide();
       this.pyodide.FS.mkdirTree("/app");
       this.pyodide.unpackArchive(bundleBuffer, "zip", { extractDir: "/app" });
@@ -162,13 +336,14 @@ class WebAppController {
       this.pyodide.globals.set("__web_audio_bridge", this.audioBridge);
       this.pyodide.globals.set("__web_manifest_json", JSON.stringify(manifest));
       this.pyodide.globals.set("__web_default_track_json", JSON.stringify(defaultTrack));
+      this.pyodide.globals.set("__web_initial_lang", this.lang);
 
       this.host = await this.pyodide.runPythonAsync(`
 import sys
 if "/app" not in sys.path:
     sys.path.insert(0, "/app")
 from web_runtime.bootstrap import create_host
-create_host("/app", __web_manifest_json, __web_default_track_json, __web_canvas_bridge, __web_audio_bridge)
+create_host("/app", __web_manifest_json, __web_default_track_json, __web_canvas_bridge, __web_audio_bridge, lang=__web_initial_lang)
 `);
 
       this._populateTrackSelect();
@@ -194,7 +369,7 @@ create_host("/app", __web_manifest_json, __web_default_track_json, __web_canvas_
       await this.audioBridge.fetchAndRegister(vPath, `./tracks/${encodeURIComponent(track.file)}`);
       return;
     }
-    throw new Error(`曲目 ${track.title || track.id} 缺少音频文件`);
+    throw new Error(this._wt("missingAudioError", { name: this._trackLabel(track) }));
   }
 
   _populateTrackSelect() {
@@ -202,7 +377,7 @@ create_host("/app", __web_manifest_json, __web_default_track_json, __web_canvas_
     for (const track of this.tracksCatalog) {
       const opt = document.createElement("option");
       opt.value = track.id;
-      opt.textContent = track.title || track.id;
+      opt.textContent = this._trackLabel(track);
       this.trackSelect.appendChild(opt);
     }
     this.trackSelect.value = this.activeTrackId;
@@ -263,6 +438,15 @@ create_host("/app", __web_manifest_json, __web_default_track_json, __web_canvas_
       this.btnAudience.blur();
       const status = JSON.parse(this.host.toggle_audience());
       this._updateToolbar(status);
+    });
+
+    this.btnLangEn?.addEventListener("click", () => {
+      this.btnLangEn.blur();
+      this._setLanguage("en");
+    });
+    this.btnLangZh?.addEventListener("click", () => {
+      this.btnLangZh.blur();
+      this._setLanguage("zh");
     });
 
     this.trackSelect.addEventListener("change", async () => {
@@ -373,7 +557,7 @@ create_host("/app", __web_manifest_json, __web_default_track_json, __web_canvas_
 
   async _switchTrack(track) {
     try {
-      this.statusBadge.textContent = "加载音频中…";
+      this.statusBadge.textContent = this._wt("audioLoading");
       await this.audioBridge.unlock();
       await this._prepareTrackAudio(track);
       this.activeTrackId = track.id;
@@ -382,13 +566,13 @@ create_host("/app", __web_manifest_json, __web_default_track_json, __web_canvas_
       this.trackSelect.value = track.id;
     } catch (err) {
       console.error(err);
-      this.statusBadge.textContent = `音频错误：${err.message}`;
+      this.statusBadge.textContent = this._wt("audioError", { msg: err.message });
     }
   }
 
   async _handleUploadedFile(file) {
     try {
-      this.statusBadge.textContent = `解码 ${file.name}…`;
+      this.statusBadge.textContent = this._wt("decodingFile", { name: file.name });
       await this.audioBridge.unlock();
       const buf = await file.arrayBuffer();
       const safeName = file.name.replace(/[/\\]/g, "_");
@@ -398,7 +582,8 @@ create_host("/app", __web_manifest_json, __web_default_track_json, __web_canvas_
       const stem = safeName.replace(/\.[^.]+$/, "");
       const track = {
         id,
-        title: `上传：${stem}`,
+        stem,
+        title: `Upload: ${stem}`,
         virtual_name: safeName,
         uploaded: true,
       };
@@ -410,7 +595,7 @@ create_host("/app", __web_manifest_json, __web_default_track_json, __web_canvas_
       this._updateToolbar(status);
     } catch (err) {
       console.error(err);
-      this.statusBadge.textContent = `无法解码音频：${err.message || err}`;
+      this.statusBadge.textContent = this._wt("decodeFailed", { msg: err.message || err });
     }
   }
 
@@ -421,6 +606,9 @@ create_host("/app", __web_manifest_json, __web_default_track_json, __web_canvas_
   }
 
   _updateToolbar(status) {
+    if (status.language && status.language !== this.lang) {
+      this._applyLanguageToDOM(status.language);
+    }
     const prev = this.lastStatus;
     this.lastStatus = status;
     if (
@@ -434,7 +622,7 @@ create_host("/app", __web_manifest_json, __web_default_track_json, __web_canvas_
     this.btnStage.classList.toggle("active", status.stage_mode);
     this.btnAudience.classList.toggle("hidden", !status.stage_mode);
     this.btnAudience.classList.toggle("active", Boolean(status.audience_view));
-    this.btnAudience.textContent = status.audience_view ? "观众视图 ✓" : "排练视图";
+    this.btnAudience.textContent = status.audience_view ? this._wt("audienceOn") : this._wt("audienceOff");
 
     this.playerBtns.forEach((btn, idx) => {
       btn.classList.toggle("active", status.player_count === idx + 1);
@@ -445,23 +633,27 @@ create_host("/app", __web_manifest_json, __web_default_track_json, __web_canvas_
     });
 
     if (status.paused) {
-      this.btnPlay.textContent = "继续 (P)";
+      this.btnPlay.textContent = this._wt("resumeBtn");
     } else if (status.playing) {
-      this.btnPlay.textContent = "暂停 (P)";
+      this.btnPlay.textContent = this._wt("pauseBtn");
     } else {
-      this.btnPlay.textContent = "播放 (Enter)";
+      this.btnPlay.textContent = this._wt("playBtn");
     }
 
-    this.btnSettings.textContent = status.settings_open ? "关闭设置 (Esc)" : "设置 (F1)";
-    this.statusBadge.textContent = `${status.bpm} BPM · ${status.player_count} 人${
-      status.stage_mode ? " · 32:10 舞台" : " · 桌面"
-    }`;
+    this.btnSettings.textContent = status.settings_open
+      ? this._wt("settingsCloseBtn")
+      : this._wt("settingsOpenBtn");
+    this.statusBadge.textContent = this._wt("statusBadge", {
+      bpm: status.bpm,
+      count: status.player_count,
+      mode: status.stage_mode ? this._wt("stageModeTag") : this._wt("desktopModeTag"),
+    });
 
     if (status.player_count === 1) {
-      this.hintBar.textContent = "Enter 播放 · Space / A / J 拍手 · P 暂停 · R 重置 · F1 设置/校准";
+      this.hintBar.textContent = this._wt("hint1P");
     } else {
       const keys = status.player_count === 2 ? "J / K" : "J / K / L";
-      this.hintBar.textContent = `Enter 播放 · ${keys} 拍手（Space / A = 玩家 A）· P 暂停 · F1 设置`;
+      this.hintBar.textContent = this._wt("hintMulti", { keys });
     }
   }
 

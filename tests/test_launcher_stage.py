@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 import unittest
 
 from rhythm_game.hotpot_ui import CORAL, CREAM, JADE, NIGHT_3, HotpotStage
+from rhythm_game.i18n import get_language, set_language
 from rhythm_game.launcher_ui import LauncherStage
 from rhythm_game.window import RhythmWindow
 
@@ -92,32 +93,38 @@ class LauncherRhythmNotationTests(unittest.TestCase):
         draw_triangle.assert_not_called()
 
     def test_final_overlay_shows_success_or_failure_with_accuracy(self):
-        for failed, expected_title in ((False, "完成"), (True, "再来一次")):
-            with self.subTest(failed=failed):
-                stage = object.__new__(LauncherStage)
-                stage.w = SimpleNamespace(controller=SimpleNamespace(
-                    paused=False,
-                    desired_playing=True,
-                    session=SimpleNamespace(
-                        finished=True,
-                        failed=failed,
-                        accuracy=.98,
-                        hits=235,
-                        misses=3,
-                        mistakes=5,
-                    ),
-                ))
-                stage._pill = Mock()
-                stage._text = Mock()
-                stage._rect = Mock()
+        self.addCleanup(set_language, get_language())
+        for lang, cases in (
+            ("en", ((False, "Complete", "Accuracy"), (True, "Try Again", "Accuracy"))),
+            ("zh", ((False, "完成", "准确率"), (True, "再来一次", "准确率"))),
+        ):
+            set_language(lang)
+            for failed, expected_title, acc_word in cases:
+                with self.subTest(lang=lang, failed=failed):
+                    stage = object.__new__(LauncherStage)
+                    stage.w = SimpleNamespace(controller=SimpleNamespace(
+                        paused=False,
+                        desired_playing=True,
+                        session=SimpleNamespace(
+                            finished=True,
+                            failed=failed,
+                            accuracy=.98,
+                            hits=235,
+                            misses=3,
+                            mistakes=5,
+                        ),
+                    ))
+                    stage._pill = Mock()
+                    stage._text = Mock()
+                    stage._rect = Mock()
 
-                stage._draw_overlays()
+                    stage._draw_overlays()
 
-                text_values = [call.args[1] for call in stage._text.call_args_list]
-                self.assertIn(expected_title, text_values)
-                details = next(value for value in text_values
-                               if isinstance(value, str) and "准确率" in value)
-                self.assertIn("98%", details)
+                    text_values = [call.args[1] for call in stage._text.call_args_list]
+                    self.assertIn(expected_title, text_values)
+                    details = next(value for value in text_values
+                                   if isinstance(value, str) and acc_word in value)
+                    self.assertIn("98%", details)
 
     def test_round_result_plays_its_sound_once(self):
         for success, title in ((True, "本轮完成"), (False, "本轮失败")):
@@ -396,28 +403,42 @@ class LauncherRhythmNotationTests(unittest.TestCase):
                 self.assertTrue(all(call.kwargs["anchor_x"] == "center"
                                     for call in title_calls))
 
-    def test_single_player_desktop_draws_beat_box_lane(self):
+    def test_single_player_desktop_hides_chart_before_first_clap_and_draws_after(self):
+        self.addCleanup(set_language, get_language())
+        set_language("en")
         stage = object.__new__(LauncherStage)
         self.assertFalse(stage.belt_notation)
-        slot = SimpleNamespace(index=0, name="玩家 A", chart=SimpleNamespace(), session=SimpleNamespace(entry_time=None))
-        stage.w = SimpleNamespace(controller=SimpleNamespace(players=(slot,), session=slot.session))
+        chart = SimpleNamespace(targets=[SimpleNamespace(index=0, time=1.0)], rests=[], start=0.0)
+        slot = SimpleNamespace(index=0, name="玩家 A", chart=chart, session=SimpleNamespace(entry_time=None, start_rejection=None))
+        app = SimpleNamespace(players=(slot,), session=slot.session, chart=chart, desired_playing=False, feedback=("", "", CREAM))
+        stage.w = SimpleNamespace(controller=app)
         stage._position = 0.0
         for name in (
             "_draw_background", "_draw_header", "_draw_belt", "_draw_pot",
             "_draw_launcher", "_draw_flying", "_draw_stats_card", "_draw_status_strip",
             "_draw_feedback", "_draw_footer", "_draw_effects", "_draw_overlays",
             "_draw_confetti", "_draw_compact_beat_lane", "_line", "_polygon",
+            "_multi_frame", "_text",
         ):
             setattr(stage, name, Mock())
 
+        # 首次拍手前：时间线为空、只画等待提示，不画拍框与判定线。
+        self.assertEqual(stage._timeline(app, 0.0), ([], [], chart))
         stage.draw()
+        stage._draw_compact_beat_lane.assert_not_called()
+        self.assertIn("Press Play or Enter to start music", [c.args[1] for c in stage._text.call_args_list])
 
+        # 首次拍手后（entry_time 设置）：正常画出节拍框与判定线。
+        slot.session.entry_time = 1.0
+        stage._text.reset_mock()
+        stage.draw()
         stage._draw_compact_beat_lane.assert_called_once()
         stage._line.assert_called_once()
         stage._polygon.assert_called_once()
 
-    def test_desktop_header_stats_and_feedback_use_unified_chinese_style(self):
+    def test_desktop_header_stats_and_feedback_support_english_default_and_chinese(self):
         from pathlib import Path
+        self.addCleanup(set_language, get_language())
         stage = object.__new__(LauncherStage)
         session = SimpleNamespace(
             entry_time=None, round_end_time=None, preparation_start_time=None,
@@ -435,6 +456,7 @@ class LauncherRhythmNotationTests(unittest.TestCase):
                 config=config, session=session, desired_playing=False, paused=False,
                 feedback=("准备就绪", "", CREAM), feedback_time=0.0,
             ),
+            _lang_button=(1034, 28, 82, 40),
             _settings_button=(1128, 28, 104, 40),
             _card=Mock(),
         )
@@ -445,20 +467,24 @@ class LauncherRhythmNotationTests(unittest.TestCase):
         for name in ("_ellipse", "_rect", "_line", "_polygon", "_pill", "_text"):
             setattr(stage, name, Mock())
 
+        set_language("en")
         stage._draw_header()
         stage._draw_stats_card()
         stage._draw_feedback()
+        en_texts = [call.args[1] for call in stage._text.call_args_list]
+        for expected in ("Rhythm Hotpot", "140 BPM", "中文", "Settings", "Combo", "Accuracy", "Ready"):
+            self.assertIn(expected, en_texts)
 
-        texts = [call.args[1] for call in stage._text.call_args_list]
-        self.assertIn("节奏火锅", texts)
-        self.assertIn("《节奏火锅》", texts)
-        self.assertIn("140 BPM", texts)
-        self.assertIn("设置", texts)
-        self.assertIn("连击", texts)
-        self.assertIn("正确率", texts)
-        self.assertIn("准备就绪", texts)
-        self.assertNotIn("MUSIC HOTPOT", texts)
-        self.assertNotIn("PLAYER A", texts)
+        stage._text.reset_mock()
+        set_language("zh")
+        stage._draw_header()
+        stage._draw_stats_card()
+        stage._draw_feedback()
+        zh_texts = [call.args[1] for call in stage._text.call_args_list]
+        for expected in ("节奏火锅", "《节奏火锅》", "140 BPM", "EN", "设置", "连击", "正确率", "准备就绪"):
+            self.assertIn(expected, zh_texts)
+        self.assertNotIn("MUSIC HOTPOT", zh_texts)
+        self.assertNotIn("PLAYER A", zh_texts)
 
 
 if __name__ == "__main__":

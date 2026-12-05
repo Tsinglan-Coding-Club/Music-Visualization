@@ -11,6 +11,7 @@ from time import perf_counter
 import arcade
 
 from .app import BG, PANEL, LINE, TEXT
+from .i18n import toggle_language
 from .settings import SettingsPage
 from .hotpot_ui import NIGHT
 from .launcher_ui import LauncherStage
@@ -38,6 +39,7 @@ class RhythmWindow(arcade.Window):
         self._settings = None
         self._stage_mode = stage
         self._projector_output = stage and stage_output != "native"
+        self._lang_button = (2160, 42, 120, 54) if stage else (1034, 28, 82, 40)
         self._settings_button = (2296, 42, 176, 54) if stage else (1128, 28, 104, 40)
         self._camera = None
         self._scale = 1.0
@@ -68,7 +70,7 @@ class RhythmWindow(arcade.Window):
             super().__init__(
                 width,
                 height,
-                "MUSIC HOTPOT · 节奏火锅",
+                "Rhythm Hotpot · 节奏火锅",
                 fullscreen=fullscreen,
                 screen=output,
                 resizable=True,
@@ -236,6 +238,9 @@ class RhythmWindow(arcade.Window):
         if self._closed_once or symbol in self._held_keys:
             return
         self._held_keys.add(symbol)
+        if symbol == arcade.key.F2:
+            toggle_language()
+            return
         if self._settings is not None:
             self._settings.key_press(symbol, modifiers, host_time)
             return
@@ -306,6 +311,12 @@ class RhythmWindow(arcade.Window):
             return
         if self._audience_view():
             return  # 观众视图不画按钮，也不响应点击
+        lang_btn = getattr(self, "_lang_button", None)
+        if lang_btn is not None:
+            left, top, width, height = lang_btn
+            if left <= design_x <= left + width and top <= design_y <= top + height:
+                toggle_language()
+                return
         left, top, width, height = self._settings_button
         if left <= design_x <= left + width and top <= design_y <= top + height:
             self.open_settings()
