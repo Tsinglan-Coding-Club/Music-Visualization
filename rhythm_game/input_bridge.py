@@ -18,6 +18,7 @@ class ContactTransition:
     onset_time: float
     confirmed_time: float
     device_ms: int | None
+    player: int = 0
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,7 @@ class RoutedInput:
     accepted: bool
     reason: str
     source: str | None = None
+    player: int = 0
 
 
 @dataclass(frozen=True)
@@ -40,6 +42,7 @@ class JudgmentInput:
     music_time: float
     source: str
     mode: str
+    player: int = 0
 
 
 class InputBridge:
@@ -117,7 +120,7 @@ class InputBridge:
                         reason = "playback_changed"
             event = RoutedInput(self._epoch, mode, transition.contacting, transition.onset_time,
                                 transition.confirmed_time, transition.device_ms, position, accepted,
-                                reason, source)
+                                reason, source, player=transition.player)
             self._append(("transition", event))
 
     def drain(self):

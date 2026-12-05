@@ -12,6 +12,7 @@ import arcade
 
 from .app import BG, PANEL, LINE, TEXT, MUTED, GREEN, PURPLE, RED
 from .calibration import BeatCalibrator, TempoCalibrator
+from .configuration import HOTPOT_DEFAULT_PATTERNS
 from .music_library import discover_music
 from .notation import parse_pattern, normalize_pattern, format_pattern
 
@@ -70,8 +71,11 @@ FIELDS = (
     ("bpm", "速度", "BPM", 1),
     ("beats_per_bar", "每小节拍数", "四分拍", 1),
     ("note_values", "节奏时值", "分母", None),
+    ("patterns_2", "玩家 B 节奏时值", "分母", None),
+    ("patterns_3", "玩家 C 节奏时值", "分母", None),
     ("beat_start_seconds", "初始拍位置", "秒", .1),
     ("beat_offset_ms", "拍点微调", "ms", 5),
+    ("player_count", "玩家人数", "人", 1),
     ("game_bars", "正式游戏长度", "小节", 1),
     ("max_mistakes", "输掉所需错误拍数", "拍", 1),
     ("input_offset_ms", "输入补偿", "ms", 5),
@@ -83,12 +87,11 @@ FIELDS = (
 FIELD_MAP = {field[0]: field for field in FIELDS}
 TAB_FIELDS = {
     "music": ("bpm", "beats_per_bar", "note_values", "beat_start_seconds", "beat_offset_ms"),
-    "game": ("game_bars", "max_mistakes"),
+    "game": ("player_count", "game_bars", "max_mistakes"),
     "audio": ("input_offset_ms", "window_ms", "blocksize", "music_volume", "clap_volume"),
     "calibration": (),
 }
-
-
+PATTERN_FIELDS = ("note_values", "patterns_2", "patterns_3")
 class SettingsPage:
     def __init__(self, window):
         self.window = window
@@ -96,6 +99,8 @@ class SettingsPage:
         self.original_text = self.app.config_path.read_text(encoding="utf-8")
         self.values = {}
         for name, *_ in FIELDS:
+            if name in ("patterns_2", "patterns_3"):
+                continue
             value = getattr(self.app.config, name)
             if name == "note_values":
                 self.values[name] = format_pattern(self.app.config.patterns or (value,))
@@ -103,6 +108,15 @@ class SettingsPage:
                 if name.endswith("volume"):
                     value *= 100
                 self.values[name] = f"{value:g}"
+        cfg = self.app.config
+        default_b = (format_pattern(cfg.patterns_for_player(1)) if cfg.player_count >= 2
+                     else format_pattern(HOTPOT_DEFAULT_PATTERNS[1]) if cfg.beats_per_bar == 4
+                     else self.values["note_values"])
+        default_c = (format_pattern(cfg.patterns_for_player(2)) if cfg.player_count >= 3
+                     else format_pattern(HOTPOT_DEFAULT_PATTERNS[2]) if cfg.beats_per_bar == 4
+                     else self.values["note_values"])
+        self.values["patterns_2"] = default_b
+        self.values["patterns_3"] = default_c
         self.values["music_path"] = str(self.app.config.music_path)
         self.tab = "music"
         self.focus = None
@@ -130,16 +144,42 @@ class SettingsPage:
             raise ValueError("请输入有限数字")
         return value
 
+    def _draft_player_count(self):
+        try:
+            count = float(self.values["player_count"])
+        except (KeyError, ValueError):
+            return 1
+        if not math.isfinite(count):
+            return 1
+        return max(1, min(3, round(count)))
+
     def updates(self):
-        values = {name: self._number(name) for name, *_ in FIELDS if name != "note_values"}
-        for name in ("beats_per_bar", "game_bars", "max_mistakes", "blocksize"):
+        values = {
+            name: self._number(name)
+            for name, *_ in FIELDS
+            if name not in PATTERN_FIELDS
+        }
+        for name in ("beats_per_bar", "game_bars", "max_mistakes", "blocksize", "player_count"):
             if not values[name].is_integer():
                 raise ValueError(f"{FIELD_MAP[name][1]}必须为整数")
             values[name] = int(values[name])
+        player_count = values["player_count"]
+        if not 1 <= player_count <= 3:
+            raise ValueError("玩家人数必须为 1～3")
         patterns = parse_pattern(self.values["note_values"])
         patterns = tuple(normalize_pattern(bar, values["beats_per_bar"]) for bar in patterns)
         values["note_values"] = list(patterns[0])
         values["patterns"] = [list(bar) for bar in patterns]
+        if player_count >= 2:
+            p2 = tuple(normalize_pattern(bar, values["beats_per_bar"])
+                       for bar in parse_pattern(self.values["patterns_2"]))
+            values["patterns_2"] = [list(bar) for bar in p2]
+        if player_count >= 3:
+            p3 = tuple(normalize_pattern(bar, values["beats_per_bar"])
+                       for bar in parse_pattern(self.values["patterns_3"]))
+            values["patterns_3"] = [list(bar) for bar in p3]
+        if player_count == 1 and self.app.config.player_count == 1:
+            values.pop("player_count", None)
         values["music_path"] = self.values["music_path"]
         for name in ("music_volume", "clap_volume"):
             values[name] /= 100
@@ -197,7 +237,7 @@ class SettingsPage:
         value = str(value).replace("\r", "").replace("\n", " ").replace("\t", " ")
         if name == "music_path":
             return "".join(char for char in value if char.isprintable())
-        if name == "note_values":
+        if name in PATTERN_FIELDS:
             return "".join(char for char in value if char in "0123456789,， .|rR")
         return "".join(char for char in value if char in "0123456789.-+")
 
@@ -210,7 +250,7 @@ class SettingsPage:
             return
         start, end = self._selection()
         old = self.values[name]
-        limit = 4096 if name in ("music_path", "note_values") else 16
+        limit = 4096 if name == "music_path" or name in PATTERN_FIELDS else 16
         new = (old[:start] + value + old[end:])[:limit]
         self.values[name] = new
         self.cursor = self.anchor = min(start + len(value), len(new))
@@ -327,6 +367,7 @@ class SettingsPage:
             step = FIELD_MAP[name][3]
             value = self._number(name) + step * direction
             limits = {"bpm": (1, 600), "beats_per_bar": (1, 32), "beat_start_seconds": (0, math.inf),
+                      "player_count": (1, 3),
                       "game_bars": (0, 128), "max_mistakes": (0, 999), "input_offset_ms": (-1000, 1000), "window_ms": (1, 1000),
                       "blocksize": (0, 8192), "music_volume": (0, 100), "clap_volume": (0, 100)}
             if name in limits:
@@ -504,7 +545,12 @@ class SettingsPage:
         if symbol == arcade.key.SPACE and (self.calibrating or self.focus is None):
             self.tap(host_time)
         elif symbol == arcade.key.TAB and not self.calibrating:
-            names = (("music_path",) if self.tab == "music" else ()) + TAB_FIELDS[self.tab]
+            if self.tab == "music":
+                count = self._draft_player_count()
+                extra = tuple(f for idx, f in ((2, "patterns_2"), (3, "patterns_3")) if count >= idx)
+                names = ("music_path", "bpm", "beats_per_bar", "note_values") + extra + ("beat_start_seconds", "beat_offset_ms")
+            else:
+                names = TAB_FIELDS[self.tab]
             if names:
                 direction = -1 if modifiers & arcade.key.MOD_SHIFT else 1
                 index = names.index(self.focus) if self.focus in names else -1
@@ -547,10 +593,10 @@ class SettingsPage:
                           17, TEXT if enabled else MUTED, max_width=rect[2] - 20)
         self._buttons.append((rect, action, enabled))
 
-    def _field(self, name, x, y, width=500):
+    def _field(self, name, x, y, width=500, title_override=None):
         w = self.window
         title, unit, step = FIELD_MAP[name][1:]
-        w._text(("field-title", name), title, x, y, 18)
+        w._text(("field-title", name), title_override or title, x, y, 18)
         rect = (x, y + 29, width - 112, 42)
         self._field_rects[name] = rect
         w._card(rect, BG, border=PURPLE if self.focus == name else LINE)
@@ -564,67 +610,115 @@ class SettingsPage:
 
     def _draw_music(self):
         w = self.window
-        w._text("music-label", "音乐文件", 48, 153, 18)
-        rect = (48, 184, 1012, 42)
+        count = self._draft_player_count()
+        if count <= 1:
+            w._text("music-label", "音乐文件", 48, 153, 18)
+            rect = (48, 184, 1012, 42)
+            self._field_rects["music_path"] = rect
+            w._card(rect, BG, border=PURPLE if self.focus == "music_path" else LINE)
+            self._draw_edit("music_path", 60, 195, 17, 986, placeholder="输入文件路径", key="music-path")
+            self._button("music-select", "选择音乐", (1080, 184, 152, 42), self.choose_music)
+            w._text("music-hint", "列表读取 music/ 目录；也可直接输入完整路径。音乐按原速播放，BPM 用于拍点与判定。",
+                    48, 240, 15, MUTED)
+            self._field("bpm", 48, 292, 532)
+            self._field("beats_per_bar", 654, 292, 532)
+            self._field("note_values", 48, 401, 1184)
+            w._text("rhythm-help", "16 十六分，8. 附点八分；r4/r8/r16 为四分/八分/十六分休止（0=r4）；| 分小节。",
+                    48, 486, 15, MUTED)
+            w._text("rhythm-rest-help", "休止拍内不要敲：空过绿勾，敲了红叉；每小节总时值须填满。",
+                    48, 510, 15, MUTED)
+            self._field("beat_start_seconds", 48, 532, 532)
+            self._field("beat_offset_ms", 654, 532, 532)
+            self._button("triple-example", "三拍示例", (48, 626, 124, 40), lambda: self.use_pattern_example(3))
+            self._button("quadruple-example", "四拍示例", (188, 626, 124, 40), lambda: self.use_pattern_example(4))
+            self._button("hotpot-defaults", "火锅三人默认", (328, 626, 144, 40), self.use_hotpot_defaults)
+            w._text("pattern-cycle", "多个谱面小节循环使用；正式游戏长度与玩家人数在“游戏规则”设置。", 492, 638, 15, MUTED)
+            return
+
+        w._text("music-label", "音乐文件", 48, 146, 17)
+        rect = (48, 173, 1012, 38)
         self._field_rects["music_path"] = rect
         w._card(rect, BG, border=PURPLE if self.focus == "music_path" else LINE)
-        self._draw_edit("music_path", 60, 195, 17, 986, placeholder="输入文件路径", key="music-path")
-        self._button("music-select", "选择音乐", (1080, 184, 152, 42), self.choose_music)
-        w._text("music-hint", "列表读取 music/ 目录；也可直接输入完整路径。音乐按原速播放，BPM 用于拍点与判定。",
-                48, 240, 15, MUTED)
-        self._field("bpm", 48, 292, 532)
-        self._field("beats_per_bar", 654, 292, 532)
-        self._field("note_values", 48, 401, 1184)
-        w._text("rhythm-help", "16 十六分，8. 附点八分；r4/r8/r16 为四分/八分/十六分休止（0=r4）；| 分小节。",
-                48, 486, 15, MUTED)
-        w._text("rhythm-rest-help", "休止拍内不要敲：空过绿勾，敲了红叉；每小节总时值须填满。",
-                48, 510, 15, MUTED)
-        self._field("beat_start_seconds", 48, 532, 532)
-        self._field("beat_offset_ms", 654, 532, 532)
-        self._button("triple-example", "三拍示例", (48, 626, 124, 40), lambda: self.use_pattern_example(3))
-        self._button("quadruple-example", "四拍示例", (188, 626, 124, 40), lambda: self.use_pattern_example(4))
-        w._text("pattern-cycle", "多个谱面小节循环使用；正式游戏长度在“游戏规则”设置。", 336, 638, 15, MUTED)
+        self._draw_edit("music_path", 60, 182, 16, 986, placeholder="输入文件路径", key="music-path")
+        self._button("music-select", "选择音乐", (1080, 173, 152, 38), self.choose_music)
+        self._field("bpm", 48, 224, 532)
+        self._field("beats_per_bar", 654, 224, 532)
+        self._field("note_values", 48, 308, 1184, title_override="玩家 A 节奏时值")
+        self._field("patterns_2", 48, 390, 1184)
+        if count >= 3:
+            self._field("patterns_3", 48, 472, 1184)
+            timing_y, btn_y = 556, 638
+        else:
+            timing_y, btn_y = 482, 574
+            w._text("rhythm-help", "16 十六分，8. 附点八分；r4/r8/r16 为休止（0=r4）；| 分小节，各玩家须填满相同拍数。",
+                    48, 628, 14, MUTED)
+        self._field("beat_start_seconds", 48, timing_y, 532)
+        self._field("beat_offset_ms", 654, timing_y, 532)
+        self._button("triple-example", "三拍示例", (48, btn_y, 124, 38), lambda: self.use_pattern_example(3))
+        self._button("quadruple-example", "四拍示例", (188, btn_y, 124, 38), lambda: self.use_pattern_example(4))
+        self._button("hotpot-defaults", "火锅三人默认", (328, btn_y, 144, 38), self.use_hotpot_defaults)
+        w._text("pattern-cycle", "A/B/C 各自循环使用小节谱面；| 分小节，r4/r8 为休止，须填满相同拍数。",
+                492, btn_y + 10, 14, MUTED, max_width=740)
+
+    def use_hotpot_defaults(self):
+        self.values["player_count"] = "3"
+        self.values["beats_per_bar"] = "4"
+        self.values["note_values"] = format_pattern(HOTPOT_DEFAULT_PATTERNS[0])
+        self.values["patterns_2"] = format_pattern(HOTPOT_DEFAULT_PATTERNS[1])
+        self.values["patterns_3"] = format_pattern(HOTPOT_DEFAULT_PATTERNS[2])
+        self._focus("note_values", select_all=True)
+        self._message("已填入《节奏火锅》三人默认谱面，保存后生效。")
 
     def use_pattern_example(self, beats):
         self.values["beats_per_bar"] = str(beats)
-        self.values["note_values"] = ("8,16,16,8.,r16,4 | 16,16,8,16,8.,4" if beats == 3
-                                     else "8,16,16,8.,16,r16,16,8,4 | 16,16,8,16,8.,8,16,16,4")
+        if beats == 3:
+            self.values["note_values"] = "8,16,16,8.,r16,4 | 16,16,8,16,8.,4"
+            self.values["patterns_2"] = "r4, 4, 8, 8 | 4, r4, 4"
+            self.values["patterns_3"] = "8, 8, 4, r4 | 4, 8, 8, 4"
+        else:
+            self.values["note_values"] = "8,16,16,8.,16,r16,16,8,4 | 16,16,8,16,8.,8,16,16,4"
+            self.values["patterns_2"] = format_pattern(HOTPOT_DEFAULT_PATTERNS[1])
+            self.values["patterns_3"] = format_pattern(HOTPOT_DEFAULT_PATTERNS[2])
         self._focus("note_values", select_all=True)
         self._message("已填入节奏示例，可继续修改；保存后生效。")
 
     def _draw_game(self):
         w = self.window
-        self._field("game_bars", 48, 170, 532)
-        self._field("max_mistakes", 654, 170, 532)
-        w._text("game-errors-help", "出错的四分拍累计到上限即输掉；同一拍内最多计 1 次错误，0 表示不设上限。", 48, 282, 18)
-        w._text("game-errors-dedupe", "漏拍、多拍和错拍共享每拍额度；音符漏拍明细仍保留，预备小节不计输赢。", 48, 322, 16, MUTED)
-        w._text("game-start-help", "拍手启动 → 等归属小节结束 → 一个完整小节逐拍预备、倒计时 → 正式游戏", 48, 390, 18)
-        w._text("game-bars-auto", "正式游戏长度填 0：自动用满剩余音乐中的完整小节。", 48, 462, 15, MUTED)
-        w._text("game-last-beat-help", "最后一拍的启动归入下一小节；三拍子的第 3 拍、四拍子的第 4 拍同样处理。", 48, 432, 16, MUTED)
-        w._text("game-retry-help", "成功或输掉都只结束本次互动，音乐继续；再次拍手可重新开始。", 48, 486, 18)
+        self._field("player_count", 48, 170, 360)
+        self._field("game_bars", 444, 170, 360)
+        self._field("max_mistakes", 840, 170, 360)
+        w._text("game-players-help", "玩家人数支持 1～3 人；多人模式下可在“音乐与节奏”为每位玩家分别设置节奏时值。", 48, 266, 17)
+        w._text("game-errors-help", "出错的四分拍累计到上限即出局；同一拍内最多计 1 次错误，0 表示不设上限。", 48, 304, 17)
+        w._text("game-errors-dedupe", "多人游玩时单人出局不影响其他玩家继续和音乐播放；全部结束才结算本轮。", 48, 342, 16, MUTED)
+        w._text("game-start-help", "任一玩家拍手启动 → 等归属小节结束 → 一个完整小节逐拍预备、倒计时 → 全员同步开始", 48, 392, 17)
+        w._text("game-last-beat-help", "最后一拍的启动归入下一小节；三拍子的第 3 拍、四拍子的第 4 拍同样处理。", 48, 434, 16, MUTED)
+        w._text("game-bars-auto", "正式游戏长度填 0：自动用满剩余音乐中的完整小节。", 48, 466, 15, MUTED)
+        w._text("game-retry-help", "全部玩家完成或出局后音乐继续；任一玩家再次拍手可重新开始。", 48, 496, 17)
 
     def _draw_audio(self):
         w = self.window
         for index, name in enumerate(TAB_FIELDS["audio"]):
             self._field(name, 48 + (index % 2) * 606, 170 + (index // 2) * 112, 532)
         w._text("audio-help", "输入补偿：正值从拍掌时间扣除；判定容差：目标前后的允许误差；缓冲 0 表示自动。",
-                48, 540, 15, MUTED)
+                48, 526, 15, MUTED)
+        w._text("audio-keys-help", "键盘备用：单人使用空格，多人使用 J / K / L（分别对应玩家 A / B / C，空格=A）。",
+                48, 550, 14, MUTED)
         latency = self.app.engine.latency_ms
         warning = latency > 30
         latency_text = (f"当前输出延迟 {latency:.1f} ms"
                         + (" · 蓝牙通常较大，建议改用内置扬声器或有线耳机" if warning else " · 低延迟"))
-        w._text("audio-latency", latency_text, 48, 568, 14,
+        w._text("audio-latency", latency_text, 48, 574, 14,
                 RED if warning else GREEN, max_width=1184)
         source = self.app.clap_input
         if source is not None:
             statuses = {"starting": "拍掌输入启动中", "waiting": "等待 Joy-Con 脚本连接",
-                        "connected": "Joy-Con 脚本已连接",
+                        "connected": source.detail or "Joy-Con 脚本已连接",
                         "error": "拍掌输入监听失败", "stopped": "拍掌输入已关闭"}
-            w._text("settings-input", statuses.get(source.status, "拍掌输入未连接"), 48, 600, 17, MUTED)
-            self._button("input-restart", "重启监听", (240, 588, 110, 42), self.app.reconnect_input)
+            w._text("settings-input", statuses.get(source.status, "拍掌输入未连接"), 48, 608, 17, MUTED, max_width=520)
+            self._button("input-restart", "重启监听", (590, 596, 110, 42), self.app.reconnect_input)
         else:
             w._text("settings-input", "外部拍掌输入已关闭（config.toml 的 [input] enabled=false）",
-                    48, 600, 16, MUTED)
+                    48, 608, 16, MUTED)
 
     def _draw_calibration(self):
         w = self.window

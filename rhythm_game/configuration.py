@@ -12,6 +12,15 @@ import tomllib
 from .notation import normalize_pattern, parse_event
 
 
+MAX_PLAYERS = 3
+DEFAULT_PLAYER_NAMES = ("玩家 A", "玩家 B", "玩家 C")
+HOTPOT_DEFAULT_PATTERNS = (
+    ((4, 8, 8, 4, "r4"), (8, 8, 8, 8, "r4", 4)),
+    (("r4", 4, 4, 8, 8), ("r4", 4, 4, 4)),
+    ((8, 8, 4, "r4", 4), (4, 4, "r8", 8, 8, 8)),
+)
+
+
 @dataclass(frozen=True)
 class Config:
     source: Path
@@ -38,6 +47,31 @@ class Config:
     patterns: tuple[tuple[int | str, ...], ...] = ()
     game_bars: int = 4
     max_mistakes: int = 3
+    music_titles: tuple[tuple[str, str], ...] = ()   # (音乐文件名, 屏幕显示名)
+    player_count: int = 1
+    player_names: tuple[str, ...] = ("玩家 A",)
+    player_patterns: tuple[tuple[tuple[int | str, ...], ...], ...] = ()
+
+    def patterns_for_player(self, index: int) -> tuple[tuple[int | str, ...], ...]:
+        if 0 <= index < len(self.player_patterns) and self.player_patterns[index]:
+            return self.player_patterns[index]
+        return self.patterns or (self.note_values,)
+
+    def name_for_player(self, index: int) -> str:
+        if 0 <= index < len(self.player_names):
+            return self.player_names[index]
+        if 0 <= index < len(DEFAULT_PLAYER_NAMES):
+            return DEFAULT_PLAYER_NAMES[index]
+        return f"玩家 {index + 1}"
+
+
+def music_display_title(config) -> str:
+    """屏幕上显示的曲目名：按文件名查 [music] titles，未登记时用文件名（不含扩展名）。"""
+    name = config.music_path.name
+    for file_name, title in getattr(config, "music_titles", ()):
+        if file_name == name:
+            return title
+    return config.music_path.stem
 
 
 def load_config(path: str | Path) -> Config:
@@ -49,12 +83,13 @@ def parse_config_text(text: str, source: str | Path) -> Config:
     source = Path(source).resolve()
     data = tomllib.loads(text)
     allowed = {
-        "music": {"path", "volume"},
+        "music": {"path", "volume", "titles"},
         "rhythm": {"bpm", "beat_start_seconds", "beat_offset_ms", "beats_per_bar", "lead_in_bars", "note_values", "patterns", "game_bars"},
         "judgment": {"window_ms", "input_offset_ms", "max_mistakes"},
         "audio": {"device", "blocksize", "clap_path", "clap_volume"},
         "display": {"width", "height", "lookahead_seconds"},
         "input": {"enabled", "socket_path", "max_age_ms"},
+        "players": {"count", "names", "patterns_2", "patterns_3"},
     }
     if "glove" in data:
         raise ValueError("手套串口输入已移除；请删除 [glove]，改用 [input] 的 Joy-Con 脚本")
@@ -65,7 +100,7 @@ def parse_config_text(text: str, source: str | Path) -> Config:
         if unknown:
             raise ValueError(f"{section} 中有未知配置：{', '.join(sorted(unknown))}")
     for section in allowed:
-        if section not in data and section != "input":
+        if section not in data and section not in ("input", "players"):
             raise ValueError(f"配置缺少 [{section}]")
     data["input"] = {"enabled": False, "socket_path": "tmp/joycon-clap.sock",
                      "max_age_ms": 250.0, **data.get("input", {})}
@@ -122,9 +157,57 @@ def parse_config_text(text: str, source: str | Path) -> Config:
     if beat_start + beat_offset / 1000 < 0:
         raise ValueError("拍点起始时间加整曲偏移后不能小于 0")
     window = number("judgment", "window_ms", 1, 1000)
+    raw_titles = data["music"].get("titles", {})
+    if not isinstance(raw_titles, dict) or not all(
+            isinstance(key, str) and isinstance(item, str) for key, item in raw_titles.items()):
+        raise ValueError("music.titles 必须是“文件名 = 显示名”的字符串表")
+    music_titles = tuple((key, item.strip()) for key, item in raw_titles.items() if item.strip())
     socket_path = text("input", "socket_path").strip()
     if not socket_path:
         raise ValueError("input.socket_path 不能为空")
+    players_data = data.get("players")
+    if players_data is None:
+        player_count = 1
+        player_names = (DEFAULT_PLAYER_NAMES[0],)
+        player_patterns = (patterns,)
+    else:
+        player_count = players_data.get("count", 1)
+        if isinstance(player_count, bool) or not isinstance(player_count, int) or not 1 <= player_count <= MAX_PLAYERS:
+            raise ValueError(f"players.count 必须是 1～{MAX_PLAYERS} 的整数")
+        raw_names = players_data.get("names")
+        if raw_names is not None:
+            if not isinstance(raw_names, (list, tuple)) or not 1 <= len(raw_names) <= MAX_PLAYERS:
+                raise ValueError(f"players.names 必须是 1～{MAX_PLAYERS} 个字符串的数组")
+            parsed_names = []
+            for item in raw_names:
+                if not isinstance(item, str) or not item.strip() or len(item.strip()) > 16:
+                    raise ValueError("players.names 每项必须是非空且不超过 16 字的字符串")
+                parsed_names.append(item.strip())
+            player_names = tuple(
+                parsed_names[i] if i < len(parsed_names) else DEFAULT_PLAYER_NAMES[i]
+                for i in range(player_count)
+            )
+        else:
+            player_names = DEFAULT_PLAYER_NAMES[:player_count]
+
+        def parse_extra_pattern(key, required):
+            raw = players_data.get(key)
+            if raw is None:
+                return patterns
+            if not isinstance(raw, (list, tuple)) or not raw:
+                raise ValueError(f"players.{key} 必须是非空的小节数组")
+            if not required:
+                return None
+            return tuple(normalize_pattern(bar, beats_per_bar) for bar in raw)
+
+        p2 = parse_extra_pattern("patterns_2", player_count >= 2)
+        p3 = parse_extra_pattern("patterns_3", player_count >= 3)
+        slots = [patterns]
+        if player_count >= 2:
+            slots.append(p2)
+        if player_count >= 3:
+            slots.append(p3)
+        player_patterns = tuple(slots)
     return Config(
         source, music_path, number("music", "volume", 0, 1), bpm,
         beat_start, beat_offset, beats_per_bar,
@@ -140,6 +223,10 @@ def parse_config_text(text: str, source: str | Path) -> Config:
         number("input", "max_age_ms", 1, 5000),
         patterns, number("rhythm", "game_bars", 0, 128, integer=True),
         number("judgment", "max_mistakes", 0, 999, integer=True),
+        music_titles,
+        player_count,
+        player_names,
+        player_patterns,
     )
 
 
@@ -159,6 +246,9 @@ EDITABLE_FIELDS = {
     "blocksize": ("audio", "blocksize"),
     "music_volume": ("music", "volume"),
     "clap_volume": ("audio", "clap_volume"),
+    "player_count": ("players", "count"),
+    "patterns_2": ("players", "patterns_2"),
+    "patterns_3": ("players", "patterns_3"),
 }
 
 
@@ -221,7 +311,7 @@ def prepare_config_update(path, updates, expected_text):
             except ValueError:
                 stored_path = music_path
             serialized = json.dumps(str(stored_path), ensure_ascii=False)
-        elif name in ("note_values", "patterns"):
+        elif name in ("note_values", "patterns", "patterns_2", "patterns_3"):
             if not isinstance(value, (list, tuple)) or not value:
                 raise ValueError(f"{name} 必须是非空数组")
             patterns = [value] if name == "note_values" else value
@@ -235,7 +325,7 @@ def prepare_config_update(path, updates, expected_text):
         else:
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
                 raise ValueError(f"{name} 必须是有限数字")
-            if name in ("blocksize", "beats_per_bar", "lead_in_bars", "game_bars", "max_mistakes"):
+            if name in ("blocksize", "beats_per_bar", "lead_in_bars", "game_bars", "max_mistakes", "player_count"):
                 if int(value) != value:
                     raise ValueError(f"{name} 必须为整数")
                 value = int(value)
@@ -267,14 +357,25 @@ def prepare_config_update(path, updates, expected_text):
             end = original.find("\n", value_end)
             end = len(original) if end == -1 else end + 1
         position = end
-    optional = {("rhythm", "patterns"), ("rhythm", "game_bars"), ("judgment", "max_mistakes")}
+    optional = {
+        ("rhythm", "patterns"),
+        ("rhythm", "game_bars"),
+        ("judgment", "max_mistakes"),
+        ("players", "count"),
+        ("players", "patterns_2"),
+        ("players", "patterns_3"),
+    }
     if replacements.keys() - optional:
         raise ValueError("配置中缺少待修改字段")
     insertions = {}
+    appended_sections = {}
     for (section, key), serialized in replacements.items():
         if section not in headers:
-            raise ValueError(f"配置缺少 [{section}]")
-        insertions.setdefault(headers[section], []).append(f"{key} = {serialized}\n")
+            if section != "players":
+                raise ValueError(f"配置缺少 [{section}]")
+            appended_sections.setdefault(section, []).append(f"{key} = {serialized}\n")
+        else:
+            insertions.setdefault(headers[section], []).append(f"{key} = {serialized}\n")
     for position, values in insertions.items():
         prefix = "" if original[:position].endswith("\n") else "\n"
         edits.append((position, position, prefix + "".join(values)))
@@ -284,6 +385,10 @@ def prepare_config_update(path, updates, expected_text):
         parts.extend((original[copied_until:start], replacement))
         copied_until = end
     parts.append(original[copied_until:])
+    for section, values in appended_sections.items():
+        tail = "".join(parts)
+        prefix = "\n" if tail.endswith("\n") else "\n\n"
+        parts.append(f"{prefix}[{section}]\n" + "".join(values))
     updated = "".join(parts)
     return updated, parse_config_text(updated, source)
 

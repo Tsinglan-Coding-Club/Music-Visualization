@@ -1,7 +1,7 @@
 """Arcade 窗口：火锅主题 2×4 音符卡、判定动画与操作入口。
 
 音频与判定由控制器负责；按键回调立即记录时间，不等待下一次画面更新。
-画面由 HotpotStage 绘制；所有坐标沿用 1280 × 800 设计坐标。
+默认由 LauncherStage 绘制；显式舞台模式使用 2560 × 800，设置页独立使用 1280 × 800。
 """
 
 import math
@@ -12,18 +12,22 @@ import arcade
 
 from .app import BG, PANEL, LINE, TEXT
 from .settings import SettingsPage
-from .hotpot_ui import HotpotStage, NIGHT
+from .hotpot_ui import NIGHT
+from .launcher_ui import LauncherStage
+from .stage_ui import Stage32x10
 
 
 DESIGN_WIDTH = 1280
 DESIGN_HEIGHT = 800
+STAGE_WIDTH = 2560
 FONT_NAMES = ("PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Heiti SC", "Arial")
 
 
 class RhythmWindow(arcade.Window):
     """承载 RhythmApp 控制器；run 返回本轮统计，close 可以重复调用。"""
 
-    def __init__(self, controller, visible=True):
+    def __init__(self, controller, visible=True, *, stage=False, stage_output=None,
+                 fullscreen=False, screen=None, audience=False):
         self.controller = controller
         self._closed_once = False
         self._window_ready = False
@@ -32,7 +36,9 @@ class RhythmWindow(arcade.Window):
         self._text_sources = {}
         self._buttons = []
         self._settings = None
-        self._settings_button = (1128, 28, 104, 40)
+        self._stage_mode = stage
+        self._projector_output = stage and stage_output != "native"
+        self._settings_button = (2296, 42, 176, 54) if stage else (1128, 28, 104, 40)
         self._camera = None
         self._scale = 1.0
         self._offset_x = 0.0
@@ -43,10 +49,28 @@ class RhythmWindow(arcade.Window):
         self._started_at = None
         self._next_flush = perf_counter() + 1
         try:
+            if audience and not stage:
+                raise ValueError("audience 观众视图需要启用舞台模式")
+            if stage_output is not None and (not stage or stage_output not in ("projector", "native")):
+                raise ValueError("stage_output 需要启用舞台模式，并选择 projector 或 native")
+            output = None
+            if screen is not None:
+                if not fullscreen:
+                    raise ValueError("screen 需要配合 fullscreen")
+                screens = arcade.get_screens()
+                if not isinstance(screen, int) or not 0 <= screen < len(screens):
+                    raise ValueError(f"输出屏编号 {screen} 无效；可用范围为 0～{len(screens) - 1}")
+                output = screens[screen]
+            width = controller.config.width
+            height = controller.config.height
+            if stage and not self._projector_output:
+                height = max(1, round(width * DESIGN_HEIGHT / STAGE_WIDTH))
             super().__init__(
-                controller.config.width,
-                controller.config.height,
+                width,
+                height,
                 "MUSIC HOTPOT · 节奏火锅",
+                fullscreen=fullscreen,
+                screen=output,
                 resizable=True,
                 visible=visible,
                 update_rate=1 / 120,
@@ -62,32 +86,52 @@ class RhythmWindow(arcade.Window):
                 window=self,
             )
             self._resize_layout(self.width, self.height)
-            self._buttons = [
-                ((64, 736, 120, 44), "播放", "start", True),
-                ((196, 736, 120, 44), "暂停", "toggle_pause", False),
-                ((328, 736, 120, 44), "重置", "reset_round", False),
-            ]
-            self.stage = HotpotStage(self)
+            if stage:
+                self._buttons = [
+                    ((80, 688, 144, 58), "播放", "start", True),
+                    ((240, 688, 144, 58), "暂停", "toggle_pause", False),
+                    ((400, 688, 144, 58), "重置", "reset_round", False),
+                ]
+                self.stage = Stage32x10(self)
+                self.stage.audience_view = audience
+            else:
+                self._buttons = [
+                    ((64, 736, 120, 44), "播放", "start", True),
+                    ((196, 736, 120, 44), "暂停", "toggle_pause", False),
+                    ((328, 736, 120, 44), "重置", "reset_round", False),
+                ]
+                self.stage = LauncherStage(self)
         except Exception:
             self.close()
             raise
 
     def _resize_layout(self, width, height):
         width, height = max(width, 1), max(height, 1)
-        self._scale = min(width / DESIGN_WIDTH, height / DESIGN_HEIGHT)
-        self._offset_x = (width - DESIGN_WIDTH * self._scale) / 2
+        # 先在观众最终看到的画幅中排版，再由相机将整帧映射到投屏信号。
+        # 字形、线宽、粒子和设置页也经过同一次水平变换。
+        projection_width = height * STAGE_WIDTH / DESIGN_HEIGHT if self._projector_output else width
+        self._output_scale_x = width / projection_width
+        self._design_width = STAGE_WIDTH if self._stage_mode and self._settings is None else DESIGN_WIDTH
+        self._scale = min(projection_width / self._design_width, height / DESIGN_HEIGHT)
+        self._offset_x = (projection_width - self._design_width * self._scale) / 2
         self._offset_y = (height - DESIGN_HEIGHT * self._scale) / 2
         if self._camera is not None:
-            self._camera.projection = arcade.LRBT(0, width, 0, height)
+            self._camera.projection = arcade.LRBT(0, projection_width, 0, height)
             # Arcade 默认 framebuffer 会自行乘 Retina 像素比例；这里用逻辑尺寸，
             # 否则视口被二次放大，标题和右侧内容会落在实际屏幕之外。
             self._camera.viewport = arcade.LBWH(0, 0, width, height)
+            if self._stage_mode:
+                # 在非目标比例输出时也让飞散的彩纸和设置页装饰止于画幅边界。
+                left = round(self._offset_x * self._output_scale_x)
+                right = round((self._offset_x + self._design_width * self._scale) * self._output_scale_x)
+                self._camera.scissor = arcade.LBWH(left, self._offset_y, right - left,
+                                                   DESIGN_HEIGHT * self._scale)
 
     def on_resize(self, width, height):
         self._resize_layout(width, height)
 
     def _point(self, x, y):
-        """设计左上坐标转为窗口左下坐标；留白不改变画面纵横比。"""
+        """将左上原点的设计坐标转为相机投影坐标。"""
         return (
             self._offset_x + x * self._scale,
             self._offset_y + (DESIGN_HEIGHT - y) * self._scale,
@@ -129,6 +173,8 @@ class RhythmWindow(arcade.Window):
               font_name=None):
         """按稳定位置缓存标签，仅在内容、缩放或位置改变时更新。"""
         value = str(value)
+        if len(color) > 3:
+            color = (*color[:3], 255)
         px, py = self._point(x, y)
         font_size = size * 0.75 * self._scale  # 设计字号为像素；Text 字号单位为点。
         label = self._texts.get(key)
@@ -161,10 +207,13 @@ class RhythmWindow(arcade.Window):
         if self._closed_once:
             return
         if self._settings is not None:
-            self.background_color = BG
+            self.background_color = NIGHT if self._stage_mode else BG
             self.clear()
             self._camera.use()
-            self.stage.draw_settings_backdrop()
+            if self._stage_mode:
+                self._card((0, 0, DESIGN_WIDTH, DESIGN_HEIGHT), PANEL, border=None)
+            else:
+                self.stage.draw_settings_backdrop()
             self._settings.draw()
             return
         self.background_color = NIGHT
@@ -172,11 +221,15 @@ class RhythmWindow(arcade.Window):
         self._camera.use()
         self.stage.draw()
 
+    def _audience_view(self):
+        return self._stage_mode and getattr(self.stage, "audience_view", False)
+
     def _game_buttons(self):
         app = self.controller
+        started = getattr(app, "round_started", app.session.entry_time is not None)
         return [button for button in self._buttons
                 if not (button[2] == "toggle_pause" and not (app.desired_playing or app.paused))
-                and not (button[2] == "reset_round" and app.session.entry_time is None)]
+                and not (button[2] == "reset_round" and not started)]
 
     def on_key_press(self, symbol, modifiers):
         host_time = perf_counter()
@@ -187,10 +240,20 @@ class RhythmWindow(arcade.Window):
             self._settings.key_press(symbol, modifiers, host_time)
             return
         app = self.controller
+        if symbol == arcade.key.TAB and self._stage_mode:
+            # 观众视图只隐藏操作信息；所有快捷键在两种视图下都可用。
+            self.stage.audience_view = not self.stage.audience_view
+            return
         if symbol == arcade.key.F1:
             self.open_settings()
         elif symbol == arcade.key.SPACE:
             app.clap(host_time=host_time)
+        elif symbol == arcade.key.J:
+            app.clap(host_time=host_time, player=0)
+        elif symbol == arcade.key.K and getattr(app, "player_count", 1) >= 2:
+            app.clap(host_time=host_time, player=1)
+        elif symbol == arcade.key.L and getattr(app, "player_count", 1) >= 3:
+            app.clap(host_time=host_time, player=2)
         elif symbol in (arcade.key.ENTER, arcade.key.NUM_ENTER):
             if app.paused:
                 app.toggle_pause()
@@ -213,11 +276,13 @@ class RhythmWindow(arcade.Window):
         if self._settings is None and self.controller.reload():
             self.controller.auto_input = False
             self._settings = SettingsPage(self)
+            self._resize_layout(self.width, self.height)
 
     def close_settings(self, saved=False):
         if self._settings is not None and not self._settings.leave(saved):
             return
         self._settings = None
+        self._resize_layout(self.width, self.height)
 
     def on_text(self, text):
         if self._settings is not None:
@@ -232,11 +297,15 @@ class RhythmWindow(arcade.Window):
     def on_mouse_press(self, x, y, button, modifiers):
         if self._closed_once or button != arcade.MOUSE_BUTTON_LEFT:
             return
-        design_x = (x - self._offset_x) / self._scale
+        design_x = (x / self._output_scale_x - self._offset_x) / self._scale
         design_y = DESIGN_HEIGHT - (y - self._offset_y) / self._scale
+        if not (0 <= design_x <= self._design_width and 0 <= design_y <= DESIGN_HEIGHT):
+            return
         if self._settings is not None:
             self._settings.mouse_press(design_x, design_y)
             return
+        if self._audience_view():
+            return  # 观众视图不画按钮，也不响应点击
         left, top, width, height = self._settings_button
         if left <= design_x <= left + width and top <= design_y <= top + height:
             self.open_settings()
@@ -270,19 +339,51 @@ class RhythmWindow(arcade.Window):
                     self.switch_to()
                     self.on_draw()
                     self._screenshot.parent.mkdir(parents=True, exist_ok=True)
-                    arcade.get_image(width=self.width, height=self.height).save(self._screenshot)
+                    # 舞台截图记录观众看到的颜色；桌面截图沿用 RGBA 格式。
+                    from PIL import Image, ImageOps
+                    size = self.get_framebuffer_size()
+                    mode, channels = ("RGB", 3) if self._stage_mode else ("RGBA", 4)
+                    pixels = self.ctx.screen.read(viewport=(0, 0, *size), components=channels)
+                    ImageOps.flip(Image.frombytes(mode, size, pixels)).save(self._screenshot)
             finally:
                 self.close()
 
     def _stats(self):
+        app = self.controller
+        if getattr(app, "player_count", 1) <= 1:
+            return {
+                "hits": app.session.hits,
+                "misses": app.session.misses,
+                "mistakes": app.session.mistakes,
+                "failed": app.session.failed,
+                "accuracy": app.session.accuracy,
+                "underruns": app.engine.underruns,
+                "log": str(app.log_path),
+            }
+        players = [
+            {
+                "player": slot.index,
+                "name": slot.name,
+                "hits": slot.session.hits,
+                "misses": slot.session.misses,
+                "mistakes": slot.session.mistakes,
+                "failed": slot.session.failed,
+                "accuracy": slot.session.accuracy,
+            }
+            for slot in app.players
+        ]
+        hits = sum(item["hits"] for item in players)
+        misses = sum(item["misses"] for item in players)
+        mistakes = sum(item["mistakes"] for item in players)
         return {
-            "hits": self.controller.session.hits,
-            "misses": self.controller.session.misses,
-            "mistakes": self.controller.session.mistakes,
-            "failed": self.controller.session.failed,
-            "accuracy": self.controller.session.accuracy,
-            "underruns": self.controller.engine.underruns,
-            "log": str(self.controller.log_path),
+            "hits": hits,
+            "misses": misses,
+            "mistakes": mistakes,
+            "failed": app.round_all_failed,
+            "accuracy": hits / (hits + mistakes) if (hits + mistakes) else None,
+            "underruns": app.engine.underruns,
+            "log": str(app.log_path),
+            "players": players,
         }
 
     def run(self, demo_seconds=None, screenshot=None):

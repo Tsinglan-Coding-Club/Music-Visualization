@@ -799,6 +799,33 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(game.rest_states[rest.index], "miss")
         self.assertEqual(game.rest_misses, 1)
 
+    def test_clap_during_mixed_chart_rest_cannot_hit_adjacent_note(self):
+        score = RhythmChart(90, 4, 4, 0, [4, "r4", 4, 4], 20,
+                            patterns=[[4, "r4", 4, 4]])
+        game = RhythmSession(score, 125, game_bars=1)
+        self.assertEqual(game.arm(4), 4)
+        rest = game.formal_rests[0]
+
+        result = game.judge(rest.time + .1)
+
+        self.assertEqual(result.status, "rest_miss")
+        self.assertEqual(game.rest_states[rest.index], "miss")
+        self.assertEqual(game.hits, 0)
+
+    def test_silence_during_mixed_chart_rest_does_not_count_as_miss_or_error(self):
+        score = RhythmChart(90, 4, 4, 0, [4, "r4", 4, 4], 20,
+                            patterns=[[4, "r4", 4, 4]])
+        game = RhythmSession(score, 125, game_bars=1)
+        self.assertEqual(game.arm(4), 4)
+        game.judge(game.formal_targets[0].time)
+        rest = game.formal_rests[0]
+
+        game.advance(rest.time + float(rest.duration_beats) * score.beat_seconds + .01)
+
+        self.assertEqual(game.rest_states[rest.index], "hit")
+        self.assertEqual(game.misses, 0)
+        self.assertEqual(game.mistakes, 0)
+
     def test_game_bars_zero_uses_all_complete_remaining_bars(self):
         game = self.session(game_bars=0)
         self.assertTrue(game.try_start(4.25))

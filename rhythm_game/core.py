@@ -226,6 +226,7 @@ class RhythmSession:
         self.round_end_time: float | None = None
         self.round_game_bars: int | None = None
         self.attributed_bar: int | None = None
+        self._entry_bar: int | None = None
         self.score_chart: RhythmChart | None = None
         self.states: dict[int, str] = {}
         self.rest_states: dict[int, str] = {}
@@ -255,6 +256,7 @@ class RhythmSession:
         effective_bars = self.game_bars if game_bars is None else game_bars
         effective_bars = max(1, effective_bars)
         self.round_game_bars = effective_bars
+        self._entry_bar = entry_bar
         self.entry_time = self.chart._downbeat_times[entry_bar - 1]
         self.round_end_time = min(self.entry_time + effective_bars * self.chart.bar_seconds,
                                   self.chart.duration_seconds)
@@ -322,6 +324,19 @@ class RhythmSession:
                     attributed_bar=attributed_bar, preparation_start=preparation_start,
                     game_bars=game_bars)
         return True
+
+    def sync_start_from(self, other: "RhythmSession") -> None:
+        """与另一名已启动的玩家同步进入同一预备小节与正式小节，各自保留独立谱面。"""
+        if other.entry_time is None or other._entry_bar is None:
+            raise ValueError("源会话尚未启动，无法同步")
+        self._enter(
+            other._entry_bar,
+            other._armed_at,
+            trigger_time=other.trigger_time,
+            attributed_bar=other.attributed_bar,
+            preparation_start=other.preparation_start_time,
+            game_bars=other.round_game_bars,
+        )
 
     def arm(self, time: float) -> float | None:
         """测试辅助：直接选择 >= time 的正式小节；允许 EOF 截短。"""
@@ -445,23 +460,25 @@ class RhythmSession:
             self.failure_reason = reason
             self.failure_time = music_time
 
-    def judge(self, music_time: float) -> Judgment:
+    def judge(self, music_time: float, *, allow_out_of_order: bool = False) -> Judgment:
         """正式输入判定；落在休止符内的错误输入会把该休止标记为 miss。"""
-        result = self._judge_formal(music_time)
+        result = self._judge_formal(music_time, allow_out_of_order=allow_out_of_order)
         if result.status in ("early", "late", "duplicate"):
             rest = self._rest_at(music_time - self._offset)
             if rest is not None:
                 self.rest_states[rest.index] = "miss"
         return result
 
-    def _judge_formal(self, music_time: float) -> Judgment:
+    def _judge_formal(self, music_time: float, *, allow_out_of_order: bool = False) -> Judgment:
         """匹配最近起音，等距选较早目标；触发输入与准备练习不计正式成绩。"""
         music_time = _finite("music_time", music_time)
         if self.entry_time is None or music_time < self._armed_at:
             return Judgment("waiting", None, None)
-        if self._last_input is not None and music_time < self._last_input:
+        if (not allow_out_of_order and self._last_input is not None
+                and music_time < self._last_input):
             raise ValueError("输入音乐时间戳必须按非递减顺序处理")
-        self._last_input = music_time
+        self._last_input = (music_time if self._last_input is None
+                            else max(music_time, self._last_input))
         if self.finished:
             return Judgment("failed" if self.failed else "completed", None, None)
         corrected = music_time - self._offset
@@ -484,27 +501,31 @@ class RhythmSession:
                 return Judgment("preparation_duplicate", target, error_ms)
             self.preparation_states[target.index] = "hit"
             return Judgment("preparation_hit", target, error_ms)
-        # 输入本身也是结算水位：先处理该输入之前已经确定错过的目标，
-        # 避免一次迟到的画面更新让失败之后的音符仍然计分。
-        self._settle_formal(corrected - self._window, self._offset)
-        if self.failed:
-            return Judgment("failed", None, None)
+        if not allow_out_of_order:
+            self._settle_formal(corrected - self._window, self._offset)
+            if self.failed:
+                return Judgment("failed", None, None)
+                
         if not self.score_chart.targets:
+            return Judgment("waiting", None, None)
+            
+        target = self._nearest(self.score_chart.targets, self.score_chart._times, corrected,
+                               self._entry_index, self._end_index)
+        error = corrected - target.time
+        
+        # --- THE FIX IS HERE ---
+        if abs(error) > self._window + _EPSILON:
             rest = self._rest_at(corrected)
             if rest is not None:
                 self.rest_states[rest.index] = "miss"
                 self._mistake("rest", music_time, beat_time=rest.time)
                 return Judgment("rest_miss", None, None)
-            return Judgment("waiting", None, None)
-        target = self._nearest(self.score_chart.targets, self.score_chart._times, corrected,
-                               self._entry_index, self._end_index)
-        error = corrected - target.time
+
         state = self.states.get(target.index)
         if state == "miss":
             return Judgment("late", target, error * 1000)
         if abs(error) > self._window + _EPSILON:
             status = "early" if error < 0 else "late"
-            # 迟到输入所对应的漏拍只结算一次；后续补拍不会再次计错。
             if status == "late" and state is None:
                 self.states[target.index] = "miss"
                 self._misses += 1
