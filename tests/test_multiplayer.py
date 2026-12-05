@@ -401,7 +401,8 @@ class MultiplayerStageAndWindowTests(unittest.TestCase):
             win.on_key_press(arcade.key.K, 0)
             win.on_key_press(arcade.key.L, 0)
             win.on_key_press(arcade.key.SPACE, 0)
-            self.assertEqual([c.kwargs.get("player", 0) for c in app.clap.call_args_list], [0, 1, 2, 0])
+            win.on_key_press(arcade.key.A, 0)
+            self.assertEqual([c.kwargs.get("player", 0) for c in app.clap.call_args_list], [0, 1, 2, 0, 0])
 
             app.clap.reset_mock()
             app.player_count = 1

@@ -542,7 +542,7 @@ class SettingsPage:
             if symbol in (arcade.key.UP, arcade.key.DOWN) and FIELD_MAP[name][3]:
                 self._step(name, 1 if symbol == arcade.key.UP else -1)
                 return
-        if symbol == arcade.key.SPACE and (self.calibrating or self.focus is None):
+        if symbol in (arcade.key.SPACE, arcade.key.A) and (self.calibrating or self.focus is None):
             self.tap(host_time)
         elif symbol == arcade.key.TAB and not self.calibrating:
             if self.tab == "music":

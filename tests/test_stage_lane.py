@@ -84,13 +84,14 @@ class StageLaneTests(unittest.TestCase):
     def test_stage_belt_hides_old_floating_notation(self):
         stage = make_stage(Stage32x10)
         self.assertFalse(stage.belt_notation)
-        self.assertTrue(make_stage(LauncherStage).belt_notation)
+        self.assertFalse(make_stage(LauncherStage).belt_notation)
 
     def test_right_padding_bounds_food_tails_rests_ticks_beams_and_preview(self):
         for phase in ("waiting", "playing"):
             with self.subTest(phase=phase):
                 stage = make_stage(LauncherStage)
                 stage.clip_belt = True
+                stage.belt_notation = True
                 right = stage._belt_content_right
                 # 一条长音留在带内；另一枚带附点音符与休止在右边缘，不应画出。
                 def target(index, x, denominator=4, dots=0, beats=None):
@@ -170,6 +171,7 @@ class StageLaneTests(unittest.TestCase):
         for kind in (LauncherStage,):
             with self.subTest(stage=kind.__name__):
                 stage = make_stage(kind)
+                stage.belt_notation = True
                 first = self._note(0, 0, denominator=8)
                 second = self._note(1, .25, beat_offset=.5, denominator=8)
                 self._prepare_belt(stage, (first, second))
@@ -211,6 +213,7 @@ class StageLaneTests(unittest.TestCase):
 
     def test_desktop_retains_1310_and_1320_entry_thresholds(self):
         stage = make_stage(LauncherStage)
+        stage.belt_notation = True
         def time_at(x):
             return (x - stage.launch_x) / stage._speed
         notes = [self._note(i, time_at(x)) for i, x in enumerate((1235, 1320, 1321))]

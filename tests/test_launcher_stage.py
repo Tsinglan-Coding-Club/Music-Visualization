@@ -55,6 +55,7 @@ class LauncherRhythmNotationTests(unittest.TestCase):
                     entry_time=1.0,
                 )
                 stage = object.__new__(LauncherStage)
+                stage.belt_notation = True
                 stage.w = SimpleNamespace(
                     _card=Mock(),
                     _rounded_fill=Mock(),
@@ -91,7 +92,7 @@ class LauncherRhythmNotationTests(unittest.TestCase):
         draw_triangle.assert_not_called()
 
     def test_final_overlay_shows_success_or_failure_with_accuracy(self):
-        for failed, expected_title in ((False, "SUCCESS!"), (True, "FAILED")):
+        for failed, expected_title in ((False, "完成"), (True, "再来一次")):
             with self.subTest(failed=failed):
                 stage = object.__new__(LauncherStage)
                 stage.w = SimpleNamespace(controller=SimpleNamespace(
@@ -394,6 +395,70 @@ class LauncherRhythmNotationTests(unittest.TestCase):
                 self.assertEqual(len(title_calls), 2)
                 self.assertTrue(all(call.kwargs["anchor_x"] == "center"
                                     for call in title_calls))
+
+    def test_single_player_desktop_draws_beat_box_lane(self):
+        stage = object.__new__(LauncherStage)
+        self.assertFalse(stage.belt_notation)
+        slot = SimpleNamespace(index=0, name="玩家 A", chart=SimpleNamespace(), session=SimpleNamespace(entry_time=None))
+        stage.w = SimpleNamespace(controller=SimpleNamespace(players=(slot,), session=slot.session))
+        stage._position = 0.0
+        for name in (
+            "_draw_background", "_draw_header", "_draw_belt", "_draw_pot",
+            "_draw_launcher", "_draw_flying", "_draw_stats_card", "_draw_status_strip",
+            "_draw_feedback", "_draw_footer", "_draw_effects", "_draw_overlays",
+            "_draw_confetti", "_draw_compact_beat_lane", "_line", "_polygon",
+        ):
+            setattr(stage, name, Mock())
+
+        stage.draw()
+
+        stage._draw_compact_beat_lane.assert_called_once()
+        stage._line.assert_called_once()
+        stage._polygon.assert_called_once()
+
+    def test_desktop_header_stats_and_feedback_use_unified_chinese_style(self):
+        from pathlib import Path
+        stage = object.__new__(LauncherStage)
+        session = SimpleNamespace(
+            entry_time=None, round_end_time=None, preparation_start_time=None,
+            trigger_time=None, hits=3, misses=1, mistakes=1, accuracy=0.75,
+            finished=False, failed=False, start_rejection=None,
+            phase_at=lambda _: "waiting",
+        )
+        config = SimpleNamespace(
+            bpm=140.0,
+            music_path=Path("music/rhythm-hotpot.mp3"),
+            music_titles=(("rhythm-hotpot.mp3", "《节奏火锅》"),),
+        )
+        stage.w = SimpleNamespace(
+            controller=SimpleNamespace(
+                config=config, session=session, desired_playing=False, paused=False,
+                feedback=("准备就绪", "", CREAM), feedback_time=0.0,
+            ),
+            _settings_button=(1128, 28, 104, 40),
+            _card=Mock(),
+        )
+        stage._now = 1.0
+        stage._position = 0.0
+        stage._combo = 4
+        stage._combo_pop = 0.0
+        for name in ("_ellipse", "_rect", "_line", "_polygon", "_pill", "_text"):
+            setattr(stage, name, Mock())
+
+        stage._draw_header()
+        stage._draw_stats_card()
+        stage._draw_feedback()
+
+        texts = [call.args[1] for call in stage._text.call_args_list]
+        self.assertIn("节奏火锅", texts)
+        self.assertIn("《节奏火锅》", texts)
+        self.assertIn("140 BPM", texts)
+        self.assertIn("设置", texts)
+        self.assertIn("连击", texts)
+        self.assertIn("正确率", texts)
+        self.assertIn("准备就绪", texts)
+        self.assertNotIn("MUSIC HOTPOT", texts)
+        self.assertNotIn("PLAYER A", texts)
 
 
 if __name__ == "__main__":

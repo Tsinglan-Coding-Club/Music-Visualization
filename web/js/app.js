@@ -458,10 +458,10 @@ create_host("/app", __web_manifest_json, __web_default_track_json, __web_canvas_
     }`;
 
     if (status.player_count === 1) {
-      this.hintBar.textContent = "Enter 播放 · Space 拍手 · P 暂停 · R 重置 · F1 设置/校准";
+      this.hintBar.textContent = "Enter 播放 · Space / A / J 拍手 · P 暂停 · R 重置 · F1 设置/校准";
     } else {
       const keys = status.player_count === 2 ? "J / K" : "J / K / L";
-      this.hintBar.textContent = `Enter 播放 · ${keys} 拍手（Space=A）· P 暂停 · F1 设置`;
+      this.hintBar.textContent = `Enter 播放 · ${keys} 拍手（Space / A = 玩家 A）· P 暂停 · F1 设置`;
     }
   }
 

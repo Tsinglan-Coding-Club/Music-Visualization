@@ -246,7 +246,7 @@ class RhythmWindow(arcade.Window):
             return
         if symbol == arcade.key.F1:
             self.open_settings()
-        elif symbol == arcade.key.SPACE:
+        elif symbol in (arcade.key.SPACE, arcade.key.A):
             app.clap(host_time=host_time)
         elif symbol == arcade.key.J:
             app.clap(host_time=host_time, player=0)
